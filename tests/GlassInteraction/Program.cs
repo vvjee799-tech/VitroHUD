@@ -3,65 +3,55 @@ using VitroHUD.Desktop;
 var count = 0;
 void Check(bool value, string description) { count++; if (!value) throw new Exception(description); }
 void Near(double actual, double expected, string description) => Check(Math.Abs(actual - expected) < .00001, description);
-const double w = 434, h = 809;
-var placement = new ClientHandlePlacement();
-placement.Load(1, .46, 1, w, h);
-Near(placement.X, 414, "right tab extends past panel edge");
-placement.Begin(placement.X, placement.Y); placement.Move(placement.X + 2, placement.Y + 1, w, h);
-Check(placement.End(w, h), "tiny pointer jitter still clicks");
-placement.Begin(placement.X, placement.Y); placement.Move(220, 300, w, h);
-Check(placement.Dock == 0, "middle remains free while dragging"); Near(placement.X, 220, "pointer movement follows origin");
-Check(!placement.End(w, h), "drag does not click"); Check(placement.Dock == 1, "release in right half always docks");
-Near(placement.X, 414, "release from middle targets right edge");
-placement.Begin(placement.X, placement.Y); placement.Move(34, 280, w, h); placement.End(w, h);
-Check(placement.Dock == -1, "release near left edge docks"); Near(placement.X, 20, "left tab is outside body");
-placement.Begin(20, placement.Y); placement.Move(220, 500, w, h); placement.End(w, h, true);
-Check(placement.Dock == -1, "cancel restores original docking"); Near(placement.X, 20, "cancel restores X");
-placement.Begin(20, placement.Y); placement.Move(-999, -999, w, h); placement.End(w, h);
-Check(placement.X >= 16 && placement.Y >= 54, "cannot lose control above or left of window");
-placement.Begin(placement.X, placement.Y); placement.Move(9999, 9999, w, h); placement.End(w, h);
-Check(placement.X <= w - 16 && placement.Y <= h - 70, "cannot lose control below or right of window");
-placement.Load(.37, .62, 0, w, h);
-Check(placement.Dock == -1, "legacy floating positions load at the nearer edge");
-var saved = placement.Normalized(w, h);
-var resized = new ClientHandlePlacement(); resized.Load(saved.X, saved.Y, placement.Dock, 664, 1100);
-var restored = resized.Normalized(664, 1100); Check(resized.Dock == -1 && resized.X == 20, "docked edge survives resize"); Near(restored.Y, .62, "normalized Y survives resize");
-resized.Load(double.NaN, double.PositiveInfinity, 99, w, h);
-Check(double.IsFinite(resized.X) && double.IsFinite(resized.Y) && resized.Dock == 1, "corrupt saved values are sanitized");
-Check(ClientHandlePlacement.Connection(w / 2, w).Amount == 0, "no neck in the center");
-Check(ClientHandlePlacement.Connection(414, w).Amount == 1, "neck fused at right edge");
-Check(ClientHandlePlacement.Connection(20, w).Amount == 1, "neck fused at left edge");
-placement.Load(1, .46, 1, w, h); placement.Nudge(-10, 0, 0, w, h);
-Check(placement.Dock == -1 && placement.X == 20, "keyboard movement keeps the handle attached");
-placement.Nudge(0, 0, -1, w, h); var oldY = placement.Y; placement.Nudge(0, 10, 0, w, h);
-Check(placement.Dock == -1 && placement.X == 20 && placement.Y == oldY + 10, "vertical keyboard move preserves attachment");
-foreach (var width in new[] { 434d, 664d })
+var panel = new EntryLayout(434 + 2 * EntryLayout.Gutter, 752, 22);
+var drag = new EntryDrag();
+var leftDock = panel.Dock(-1, 320, EntryLayout.Client);
+drag.Begin(leftDock, leftDock);
+Check(drag.Move(new(leftDock.X + 2, leftDock.Y - 2)) == null, "pointer jitter remains a click");
+var parked = new GlassPoint(-150, -140);
+Check(drag.Move(parked) == parked && drag.Dragged, "both axes move outside the native sidebar");
+Check(drag.Move(leftDock) == leftDock && drag.Dragged, "returning to the press point stays a drag");
+
+foreach (var size in new[] { EntryLayout.Client, EntryLayout.Model })
 {
-    foreach (var fraction in new[] { .2, .4, .49, .5, .51, .6, .8 })
+    foreach (var side in new[] { -1, 1 })
     {
-        placement.Load(1, .46, 1, width, h); placement.Begin(placement.X, placement.Y);
-        var targetX = ClientHandlePlacement.Gutter + fraction * (width - 2 * ClientHandlePlacement.Gutter);
-        placement.Move(targetX, 360, width, h);
-        Check(placement.Dock == 0, "drag remains free away from either edge"); Near(placement.X, targetX, "free drag follows release position");
-        Check(!placement.End(width, h), "auto-docking never opens client menu");
-        var expectedDock = fraction < .5 ? -1 : 1;
-        Check(placement.Dock == expectedDock, "release chooses the nearest edge, with midpoint going right");
-        Near(placement.X, ClientHandlePlacement.DockX(expectedDock, width), "release reaches exact dock coordinate");
-        Near(placement.Y, 360, "auto-docking preserves release height");
+        var edge = panel.Shore(side);
+        GlassPoint At(double outer) => new(edge + side * outer, 320);
+        var attached = EntryContour.Trace(panel, panel.Dock(side, 320, size), size);
+        Check(attached.Bank != null && attached.Island == null, "docked entry shares the panel outline");
+        Check(panel.SnapSide(At(size.HalfWidth + size.PinchGap - 3), size) == side, "release at joined neck snaps");
+        Check(panel.SnapSide(At(size.HalfWidth + size.PinchGap + 3), size) == 0, "release past split remains free");
+        Check(panel.SnapSide(parked, size) == 0 && panel.SnapSide(new(panel.Width / 2, 320), size) == 0, "blank desktop and panel interior never snap");
+        var thin = EntryContour.Trace(panel, At(size.HalfWidth + size.PinchGap * .90), size);
+        Check(thin.Bank != null && thin.Island == null, "thinning keeps one connected outline before the split");
+        var split = EntryContour.Trace(panel, At(size.HalfWidth + size.PinchGap), size);
+        Check(split.Bank != null && split.Island != null, "pinch produces two rounded outlines");
+        var bank = split.Bank!;
+        var island = split.Island!;
+        double Outer(GlassPoint p) => (p.X - edge) * side;
+        Check(island.Min(Outer) - bank.Max(Outer) >= 2.499, "first separated state leaves a visible physical gap");
+        var full = EntryContour.Trace(panel, At(size.HalfWidth + size.PinchGap + 14), size);
+        Check(full.Bank == null && full.Island != null, "both shoulders relax after separation");
+        Near(full.Island!.Max(p => p.X) - full.Island!.Min(p => p.X), size.Width, "detached shape keeps width");
+        Near(full.Island!.Max(p => p.Y) - full.Island!.Min(p => p.Y), size.Height, "detached shape keeps height");
+        Check(!HandlePreviewBounds.IsOutside(attached.Bank!, panel.Width, panel.Height), "whole connected outline fits inside the sidebar HWND");
+        Check(HandlePreviewBounds.IsOutside(EntryContour.Rounded(parked, size), panel.Width, panel.Height), "remote free entry uses its own HWND");
+        var neighbor = panel.Dock(side, 320, size == EntryLayout.Client ? EntryLayout.Model : EntryLayout.Client, At(0), size);
+        Check(Math.Abs(neighbor.Y - 320) >= 84, "two entries can share an edge without overlapping");
     }
-}
-var free = LiquidHandleGeometry.Outline(220, 300, 402, 0);
-Near(free.Max(p => p.X) - free.Min(p => p.X), 28, "detached entrance remains narrow");
-Near(free.Max(p => p.Y) - free.Min(p => p.Y), 56, "detached entrance remains vertical, not circular");
-var right = LiquidHandleGeometry.Outline(414, 300, 402, 1);
-var left = LiquidHandleGeometry.Outline(20, 300, 32, 1);
-Check(right.Count == left.Count, "both docking sides share contour topology");
-for (var i = 0; i < right.Count; i++) { Near(right[i].X + left[i].X, w, "left/right contour symmetry"); Near(right[i].Y, left[i].Y, "left/right contour vertical symmetry"); }
-foreach (var x in new[] { 16d, 20, 32, 60, 110, 220, 340, 390, 402, 414, 418 })
-{
-    var c = ClientHandlePlacement.Connection(x, w);
-    var outline = LiquidHandleGeometry.Outline(x, 300, c.Side < 0 ? 32 : 402, c.Amount);
-    Check(outline.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y) && p.X >= 0 && p.X <= w), "neck stays within native envelope");
+    for (var x = size.Overhang; x <= size.HalfWidth + size.PinchGap + 8; x += .25)
+    {
+        var left = EntryContour.Trace(panel, new(panel.Left - x, 320), size);
+        var right = EntryContour.Trace(panel, new(panel.Right + x, 320), size);
+        Check(left.Bank?.Count == right.Bank?.Count && left.Island?.Count == right.Island?.Count, "tracing is symmetric on both edges");
+        if (left.Bank == null || right.Bank == null) continue;
+        for (var i = 0; i < left.Bank.Count; i++)
+        {
+            Near(left.Bank[i].X + right.Bank[i].X, panel.Width, "mirrored bank X");
+            Near(left.Bank[i].Y + right.Bank[i].Y, 640, "mirrored bank path orientation");
+        }
+    }
 }
 var previous = 0d;
 for (var i = 0; i <= 100; i++) { var eased = GlassMotion.Smooth(i / 100d); Check(eased >= previous && eased <= 1, "transition never overshoots"); previous = eased; }
@@ -84,24 +74,6 @@ foreach (var direction in new[] { 0d, 1d })
 }
 var partialFade = new CompactTimeline(0, 0, .4);
 Near(partialFade.Sample(0).Opacity, .4, "reversal during initial fade preserves opacity");
-foreach (var point in new[] { new GlassPoint(-180, -120), new GlassPoint(w + 240, h + 180), new GlassPoint(-200, 300), new GlassPoint(w + 200, 300) })
-{
-    placement.Load(1, .46, 1, w, h); placement.Begin(placement.X, placement.Y);
-    placement.Move(point.X, point.Y, w, h);
-    Near(placement.X, point.X, "held entrance can move past horizontal window bounds");
-    Near(placement.Y, point.Y, "held entrance can move past vertical window bounds");
-    Check(placement.Dock == 0, "outside drag remains free until release");
-    var outside = LiquidHandleGeometry.Outline(placement.X, placement.Y, point.X < w / 2 ? 32 : 402, 0);
-    Check(HandlePreviewBounds.IsOutside(outside, w, h), "exterior silhouette requests a separate native preview");
-    var preview = HandlePreviewBounds.Around(outside);
-    Check(outside.All(p => p.X >= preview.X + 3 && p.Y >= preview.Y + 3 && p.X <= preview.X + preview.Width - 3 && p.Y <= preview.Y + preview.Height - 3), "preview encloses complete shape with antialiasing margin");
-    Check(preview.Width <= 38 && preview.Height <= 66, "far exterior preview does not create a desktop-sized surface");
-    Check(!placement.End(w, h), "release from outside does not open menu");
-    Check(placement.Dock == (point.X < w / 2 ? -1 : 1), "release from outside docks to nearest side");
-    Near(placement.Y, Math.Clamp(point.Y, 54, h - 70), "outside release clamps height only after releasing");
-}
-Check(!HandlePreviewBounds.IsOutside(LiquidHandleGeometry.Outline(220, 300, 402, 0), w, h), "interior entrance uses original window surface");
-Check(!HandlePreviewBounds.IsOutside(LiquidHandleGeometry.Outline(414, 300, 402, 1), w, h), "resting dock returns to original window surface");
 var capsule = new CompactDragGesture();
 capsule.Begin(150, 200, 100, 180, 1.5);
 Check(capsule.Move(154, 204) == null, "DPI-scaled jitter is still a capsule click");

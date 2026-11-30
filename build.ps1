@@ -1,13 +1,21 @@
 param(
-    [string]$Dotnet = 'D:\ruanjian\dotnet\dotnet.exe',
+    [string]$Dotnet = '',
     [switch]$Install,
-    [string]$InstallDirectory = 'D:\ruanjian\VitroHUD'
+    [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\VitroHUD')
 )
 $ErrorActionPreference = 'Stop'
-if (-not (Test-Path -LiteralPath $Dotnet)) { $Dotnet = (Get-Command dotnet.exe -ErrorAction Stop).Source }
+if ([string]::IsNullOrWhiteSpace($Dotnet)) {
+    if ($env:DOTNET_ROOT -and (Test-Path -LiteralPath (Join-Path $env:DOTNET_ROOT 'dotnet.exe'))) {
+        $Dotnet = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+    } else {
+        $Dotnet = (Get-Command dotnet.exe -ErrorAction Stop).Source
+    }
+}
+if (-not (Test-Path -LiteralPath $Dotnet)) { throw "Dotnet executable not found: $Dotnet" }
 $payload = Join-Path $PSScriptRoot 'artifacts\VitroHUD'
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Recurse -Force }
     & $Dotnet publish 'src\VitroHUD.Probe\VitroHUD.Probe.csproj' -c Release -r win-x64 --self-contained true -o (Join-Path $payload 'probe') --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Probe publish failed.' }
     & $Dotnet publish 'src\VitroHUD.Desktop\VitroHUD.Desktop.csproj' -c Release -r win-x64 --self-contained true -o $payload --nologo

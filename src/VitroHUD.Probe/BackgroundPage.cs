@@ -31,12 +31,25 @@ internal sealed class BackgroundPage : IDisposable
         var candidates = new List<(int Port, string? BrowserPath)>();
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        string[] roots = provider switch
+        var roots = new List<string>(provider switch
         {
             "DeepSeek" => [Path.Combine(roaming, "@deepseek-ai", "dsh-desktop")],
             "Claude" => [Path.Combine(local, "Claude-3p"), Path.Combine(roaming, "Claude")],
             _ => [Path.Combine(roaming, "Codex", "web", "Codex"), Path.Combine(roaming, "ChatGPT", "web", "ChatGPT"), Path.Combine(roaming, "Codex"), Path.Combine(roaming, "ChatGPT"), Path.Combine(local, "Codex"), Path.Combine(local, "ChatGPT")]
-        };
+        });
+        if (provider == "ChatGPT")
+        {
+            try
+            {
+                var packages = Path.Combine(local, "Packages");
+                if (Directory.Exists(packages))
+                {
+                    foreach (var pkg in Directory.EnumerateDirectories(packages, "OpenAI.Codex_*").Take(4))
+                        roots.Add(Path.Combine(pkg, "LocalCache", "Roaming", "Codex", "web", "Codex"));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         foreach (var root in roots)
         {
             try
@@ -51,9 +64,11 @@ internal sealed class BackgroundPage : IDisposable
         // bridge. Inspect only loopback listeners owned by this exact client PID.
         foreach (var port in owned.Take(8)) candidates.Add((port, null));
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        var inspectedPorts = new HashSet<int>();
         foreach (var (port, browserPath) in candidates)
         {
             if (watch.ElapsedMilliseconds > 2200) break;
+            if (browserPath == null && inspectedPorts.Contains(port)) continue;
             try
             {
                 if (!LocalEndpoint.OwnedBy(port, processId)) continue;
@@ -61,10 +76,12 @@ internal sealed class BackgroundPage : IDisposable
                 using var version = JsonDocument.Parse(http.GetStringAsync(origin + "/json/version").GetAwaiter().GetResult());
                 var browser = version.RootElement.GetProperty("webSocketDebuggerUrl").GetString() ?? "";
                 if (!ClientPageIdentity.DebugEndpoint(browser, port, "browser") || browserPath != null && new Uri(browser).AbsolutePath != browserPath) continue;
+                inspectedPorts.Add(port);
                 using var targets = JsonDocument.Parse(http.GetStringAsync(origin + "/json/list").GetAwaiter().GetResult());
                 var pages = targets.RootElement.EnumerateArray().Where(t => t.GetProperty("type").GetString() == "page" && ClientPageIdentity.Eligible(provider, t.GetProperty("url").GetString() ?? "")).ToList();
                 var matches = pages.Where(t => targetId != null ? t.GetProperty("id").GetString() == targetId : ClientPageIdentity.SameTitle(provider, t.GetProperty("title").GetString() ?? "", title)).ToList();
-                if (targetId == null && matches.Count == 0 && pages.Count == 1 && ClientDiscovery.MatchesName(provider, title)
+                if (targetId == null && matches.Count == 0 && pages.Count == 1
+                    && (string.IsNullOrWhiteSpace(title) || ClientDiscovery.MatchesName(provider, title))
                     && !string.IsNullOrWhiteSpace(pages[0].GetProperty("title").GetString())) matches = pages;
                 if (matches.Count != 1) continue;
                 var endpoint = matches[0].GetProperty("webSocketDebuggerUrl").GetString() ?? "";

@@ -1,5 +1,23 @@
 (() => {
 const label = e => (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+const accessibleText = e => {
+  if (!e) return '';
+  const aria = e.getAttribute('aria-label');
+  if (aria) return aria.replace(/\s+/g, ' ').trim();
+  if (e.querySelector('[aria-hidden="true"]')) {
+    const parts = [];
+    const walkText = node => {
+      if (node.nodeType === Node.TEXT_NODE) { const t = (node.nodeValue || '').trim(); if (t) parts.push(t); return; }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      if (node.getAttribute('aria-hidden') === 'true' || node.hidden) return;
+      for (const child of node.childNodes) walkText(child);
+    };
+    walkText(e);
+    const joined = parts.join(' ').replace(/\s+/g, ' ').trim();
+    if (joined) return joined;
+  }
+  return (e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+};
 const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'; };
 const isDeepSeekPage = () => {
   if (typeof clientProvider === 'undefined') return location.protocol === 'dsh-app:' && location.host === 'app';
@@ -76,7 +94,9 @@ const codexBinding = () => {
   if (top.length !== 1) return null;
   const chatgptRegions = regions.filter(e => e.hasAttribute('data-chatgpt-conversation-selection-target'));
   if (chatgptRegions.some(e => 'chatgpt:' + e.getAttribute('data-chatgpt-conversation-selection-target') !== id)) return null;
-  return { root, id, editor: editors[0], transcriptRoot: top[0] };
+  const innerConversation = top[0].querySelector('[data-thread-find-target="conversation"]');
+  const transcriptRoot = innerConversation && visible(innerConversation) ? innerConversation : top[0];
+  return { root, id, editor: editors[0], transcriptRoot };
 };
 const buttons = (root = document) => Array.from(root.querySelectorAll('button,[role="button"]')).filter(visible);
 const editor = () => {
@@ -88,7 +108,13 @@ const editor = () => {
   }
   return Array.from(document.querySelectorAll('textarea,[contenteditable="true"]')).filter(e => visible(e) && !(/search|搜索/i.test([e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.className].join(' ')))).at(-1);
 };
-const draft = e => e ? (e.tagName === 'TEXTAREA' ? e.value : e.innerText).replace(/\r\n/g, '\n') : '';
+const draft = e => {
+  if (!e) return '';
+  if (e.tagName === 'TEXTAREA') return e.value.replace(/\r\n/g, '\n');
+  const text = e.innerText.replace(/\r\n/g, '\n');
+  if (isCodexPage() && text === '\n' && !(e.textContent || '') && e.querySelector('.ProseMirror-trailingBreak')) return '';
+  return text;
+};
 const enabled = e => !!e && !e.disabled && !e.readOnly && e.getAttribute('aria-disabled') !== 'true' && e.getAttribute('aria-readonly') !== 'true';
 const sourceButtons = () => {
   if (isDeepSeekPage()) { const binding = deepSeekBinding(); return binding ? buttons(binding.panel) : []; }
@@ -97,8 +123,28 @@ const sourceButtons = () => {
 };
 const send = () => sourceButtons().find(e => /^(发送|发送消息|Send|Send message|提交|Submit)$/i.test(label(e)));
 const stop = () => sourceButtons().find(e => /^(停止|停止生成|Stop|Stop generating|停止响应)$/i.test(label(e)));
-const model = m => { const binding = codexBinding(); const candidates = buttons(binding?.root || document).filter(e => !e.closest('[role="feed"],article,[role="menu"],[role="listbox"]') && !/^(menuitem|menuitemradio|option|radio)$/.test(e.getAttribute('role') || '')); return candidates.find(e => /^(选择模型|Choose model|Model:)/i.test(label(e))) || candidates.find(e => label(e) === m) || candidates.filter(e => /^(GPT[-\s]|Claude\s|Opus\s|Sonnet\s|Haiku\s|DeepSeek[-\s])/i.test(label(e))).at(-1); };
-const menu = () => Array.from(document.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"],[role="radio"]')).filter(e => visible(e) && enabled(e) && label(e));
+const model = m => {
+  const binding = codexBinding();
+  if (binding) {
+    const picker = Array.from(binding.root.querySelectorAll('button[data-composer-navigation-target="reasoning"],button[data-selected-reasoning-effort]')).find(visible);
+    if (picker) return picker;
+  }
+  const candidates = buttons(binding?.root || document).filter(e => !e.closest('[role="feed"],article,[role="menu"],[role="listbox"]') && !/^(menuitem|menuitemradio|option|radio)$/.test(e.getAttribute('role') || ''));
+  return candidates.find(e => /^(选择模型|Choose model|Model:)/i.test(accessibleText(e))) || candidates.find(e => accessibleText(e) === m) || candidates.filter(e => /^(GPT[-\s]|Claude\s|Opus\s|Sonnet\s|Haiku\s|DeepSeek[-\s])/i.test(accessibleText(e))).at(-1);
+};
+const menu = () => {
+  if (isCodexPage()) {
+    const popups = Array.from(document.querySelectorAll('[role="menu"][data-state="open"],[role="listbox"][data-state="open"]')).filter(visible);
+    if (popups.length) {
+      const popup = popups.at(-1);
+      const radios = Array.from(popup.querySelectorAll('[role="menuitemradio"],[role="option"],[role="radio"]')).filter(e => visible(e) && enabled(e) && label(e));
+      if (radios.length) return radios;
+      return Array.from(popup.querySelectorAll('[role="menuitem"]')).filter(e => visible(e) && enabled(e) && label(e) && !/^(选择模型|重置为默认|强度|Select model|Reset to default|Effort)$/i.test(label(e)));
+    }
+    return [];
+  }
+  return Array.from(document.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"],[role="radio"]')).filter(e => !e.closest('[role="menubar"]') && visible(e) && enabled(e) && label(e));
+};
 const messageSelector = '[data-message-author-role],[data-role="user"],[data-role="assistant"],[data-testid="user-message"],[data-testid="assistant-message"],.user-message,.assistant-message,[aria-label^="Message "]';
 const conversationRoot = () => {
   if (isDeepSeekPage()) return deepSeekBinding()?.panel ?? null;
@@ -135,7 +181,20 @@ const persistedDraftFormat = () => {
   } catch { }
   return { strings, objects };
 };
-const state = m => { const input = editor(), modelButton = model(m), root = conversationRoot(), binding = pageIdentityInfo(root); return { identity: binding.identity, stableIdentity: binding.stable, url: location.href, title: document.title, canRead: !!root, draft: draft(input), editor: enabled(input), send: !!send(), stop: enabled(stop()), model: label(modelButton || document.createElement('span')), modelEnabled: enabled(modelButton), draftFormat: isDeepSeekPage() && document.querySelector('[data-slot-error]') ? persistedDraftFormat() : null, pageError: isDeepSeekPage() && !!document.querySelector('[data-conversation-content] [data-slot="conversation.session"] [data-slot-error]') }; };
+const modelText = e => {
+  if (!e) return '';
+  if (isCodexPage() && e.getAttribute('aria-expanded') === 'true') {
+    const openMenu = Array.from(document.querySelectorAll('[role="menu"][data-state="open"],[role="listbox"][data-state="open"]')).filter(visible).at(-1);
+    const checked = openMenu?.querySelector('[role="menuitemradio"][aria-checked="true"],[role="radio"][aria-checked="true"]');
+    const picked = checked ? label(checked) : '';
+    if (picked) {
+      const effort = (e.getAttribute('data-selected-reasoning-effort') || '').trim();
+      return effort ? picked + ' ' + effort : picked;
+    }
+  }
+  return accessibleText(e);
+};
+const state = m => { const input = editor(), modelButton = model(m), root = conversationRoot(), binding = pageIdentityInfo(root), sendBtn = send(), stopActive = enabled(stop()); return { identity: binding.identity, stableIdentity: binding.stable, url: location.href, title: document.title, canRead: !!root, draft: draft(input), editor: enabled(input), send: !!sendBtn || (isCodexPage() && enabled(input) && !stopActive), sendReady: enabled(sendBtn), stop: stopActive, model: modelText(modelButton), modelEnabled: enabled(modelButton), draftFormat: isDeepSeekPage() && document.querySelector('[data-slot-error]') ? persistedDraftFormat() : null, pageError: isDeepSeekPage() && !!document.querySelector('[data-conversation-content] [data-slot="conversation.session"] [data-slot-error]') }; };
 const normalizeDraft = t => t.replace(/\r\n/g, '\n').replace(/\n+$/, '');
 let insertionAttempted = false;
 const insert = (text, expectedIdentity) => {
@@ -199,6 +258,15 @@ const click = (kind, m, value, expectedIdentity = null, expectedDraft = null) =>
     if (!binding || !current.stableIdentity || current.identity !== expectedIdentity ||
         (kind === 'send' || kind === 'stop' || kind === 'model') && !binding.root.contains(e) ||
         expectedDraft !== null && normalizeDraft(draft(binding.editor)) !== normalizeDraft(expectedDraft)) return false;
+    if (kind === 'model') {
+      if (e.getAttribute('aria-expanded') === 'true') {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } else {
+        e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' }));
+        e.click();
+      }
+      return true;
+    }
   }
   e.click(); return true;
 };
@@ -212,7 +280,7 @@ const transcript = provider => {
   if (!deepSeek && isCodexPage() && document.querySelector('[data-codex-composer-root]') && !codex) return [];
   const input = editor();
   const selector = messageSelector;
-  const roleLabel = text => /^(?:You said|你说)\s*[:：]?$/i.test(text) ? 'user' : /^(?:ChatGPT\s*(?:said|说)|Claude\s*responded)\s*[:：]?$/i.test(text) ? 'assistant' : '';
+  const roleLabel = text => /^(?:You said\s*:?\s*(?:You)?|你说\s*[:：]?\s*你?)$/i.test(text) ? 'user' : /^(?:ChatGPT\s*(?:said\s*:?\s*(?:ChatGPT)?|说\s*[:：]?\s*(?:ChatGPT)?)|Claude\s*responded\s*[:：]?\s*(?:Claude)?)$/i.test(text) ? 'assistant' : '';
   const hiddenHeading = e => e.matches('h1,h2,h3,h4,h5,h6,[role="heading"],.sr-only') && !!e.closest('.sr-only');
   const elementRole = e => {
     const role = (e.getAttribute('data-message-author-role') || e.getAttribute('data-role') || '').toLowerCase();

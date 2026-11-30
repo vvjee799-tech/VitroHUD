@@ -21,6 +21,8 @@ internal static partial class Program
     private static PageBinding? backgroundBinding;
     private static VitroHUD.Probe.CodexPipe? codexPipe;
     private static string codexConversation = "";
+    private static VitroHUD.Probe.CodexQuotaReader? backgroundCodexQuota;
+    private static string backgroundCodexThread = "";
     private static string activeTrace = "";
     private static string lastPageFault = "";
 
@@ -29,7 +31,7 @@ internal static partial class Program
     {
         Console.InputEncoding = Encoding.UTF8;
         Console.OutputEncoding = new UTF8Encoding(false);
-        Provider = args.FirstOrDefault(a => a is "Claude" or "ChatGPT" or "DeepSeek") ?? "ChatGPT";
+        Provider = args.FirstOrDefault(Clients.All.Contains) ?? "ChatGPT";
         if (args.Contains("--glass-geometry")) { Console.WriteLine(JsonSerializer.Serialize(WindowGeometry.Read())); return 0; }
         if (args.Contains("--launch-background"))
         {
@@ -47,6 +49,13 @@ internal static partial class Program
             return 0;
         }
         if (args.Contains("--once")) { Emit(Read()); return 0; }
+        if (args.Contains("--client-summary"))
+        {
+            var reply = Read(overview: true);
+            var s = reply.Snapshot;
+            Console.WriteLine(JsonSerializer.Serialize(new { provider = Provider, reply.Ok, status = s?.Status, model = s?.ModelId, quota = s?.Quota, windowDetected = s?.WindowHandle > 0, capabilities = s?.Capabilities }, Wire.Json));
+            return 0;
+        }
         if (args.Contains("--inspect-editor")) { Inspect(true); return 0; }
         if (args.Contains("--inspect-metadata")) { InspectMetadata(); return 0; }
         if (args.Contains("--inspect")) { Inspect(); return 0; }
@@ -60,7 +69,7 @@ internal static partial class Program
                 activeTrace = Guid.TryParseExact(request?.TraceId, "N", out _) ? request!.TraceId : Guid.NewGuid().ToString("N");
                 var reply = request == null ? new(false, Error: "无效请求", Code: nameof(ResultCode.InvalidResponse)) : Handle(request);
                 var code = ReplyResult.Code(reply);
-                if (request?.Op != "read") DiagnosticLog.Write(LogEvent.RequestFinished, Provider, request?.Op ?? "none", code, activeTrace, request?.SourceKey);
+                if (request?.Op is not ("read" or "overview")) DiagnosticLog.Write(LogEvent.RequestFinished, Provider, request?.Op ?? "none", code, activeTrace, request?.SourceKey);
                 Emit(reply with { Code = code.ToString() });
             }
             catch (Exception ex)
@@ -126,8 +135,14 @@ internal static partial class Program
     private static string Class(AutomationElement e) { try { return e.Current.ClassName ?? ""; } catch { return ""; } }
     private static bool Type(AutomationElement e, ControlType type) { try { return e.Current.ControlType == type; } catch { return false; } }
     private static bool Enabled(AutomationElement? e) { try { return e?.Current.IsEnabled == true; } catch { return false; } }
-    private static string ClaudeConversationId(string address) => ClaudeSession().Match(address).Groups[1].Value;
+    private static string ClaudeCodeConversationId(string address) => ClaudeSession().Match(address).Groups[1].Value;
+    private static string ClaudeConversationId(string address)
+    {
+        var code = ClaudeCodeConversationId(address);
+        return code.Length > 0 ? code : ClaudeChatSession().Match(address).Groups[1].Value;
+    }
     [GeneratedRegex(@"^app://localhost/epitaxy/(local_[0-9a-f-]{36}|[0-9a-f-]{36})(?:[?#]|$)", RegexOptions.IgnoreCase)] private static partial Regex ClaudeSession();
+    [GeneratedRegex(@"^(?:https://(?:preview\.)?claude\.ai|app://localhost)/chat/([0-9a-f]{8}-[0-9a-f-]{27,})(?:[/?#]|$)", RegexOptions.IgnoreCase)] private static partial Regex ClaudeChatSession();
 
     private sealed record Context(AutomationElement Window, AutomationElement? Document, AutomationElement? Conversation, List<AutomationElement> Elements, string Key, bool StableIdentity, string Title);
     private static Context? Locate(string expectedKey = "")
@@ -257,11 +272,12 @@ internal static partial class Program
         Thread.Sleep(160); return true;
     }
 
-    private static SourceSnapshot Snapshot(Context c)
+    private static SourceSnapshot Snapshot(Context c, bool overview = false)
     {
         var editor = Editor(c); var send = SendButton(c); var stop = StopButton(c); var model = ModelButton(c);
-        var draft = DraftValue(editor);
-        var messages = c.Conversation == null ? new List<MessageBlock>() : Extract(c, editor);
+        var draft = overview ? "" : DraftValue(editor);
+        var messages = overview || c.Conversation == null ? new List<MessageBlock>() : Extract(c, editor);
+        var (modelId, effort) = VitroHUD.Probe.ModelQuotaReader.ParseModel(model == null ? "" : Name(model));
         var minimized = IsIconic(c.Window.Current.NativeWindowHandle);
         var operable = !minimized;
         var providerError = c.Elements.Any(e => Type(e, ControlType.Text) && (Name(e).StartsWith("Can’t reach ") || Name(e).StartsWith("Can't reach ") || Name(e).StartsWith("The provider didn’t respond")));
@@ -273,6 +289,7 @@ internal static partial class Program
             Detail = providerError ? "官方客户端无法连接其提供方，请在原客户端恢复连接" : minimized ? "已找到客户端 · 后台桥接未就绪，请使用“连接后台会话”" : c.Conversation == null ? "已找到客户端，等待打开会话" : !c.StableIdentity ? "读取模式 · 当前会话身份尚未确认" : cooldown ? "原客户端本轮失败 · 模型暂不可用" : "已连接官方客户端 · 已加载内容",
             Title = c.Title,
             Model = model == null ? "由客户端控制" : Name(model).Replace("选择模型，当前 ", "").Replace("，推理等级 ", " ").Replace("Model: ", ""), Draft = draft, IsGenerating = stop != null && Enabled(stop), Partial = true,
+            ModelId = modelId, Effort = effort, Quota = minimized || providerError ? null : ReadVisibleModelQuota(c.Elements, modelId),
             Messages = messages,
             ClientMinimized = minimized,
             Capabilities = new(c.Conversation != null, operable && c.StableIdentity && !providerError && editor?.TryGetCurrentPattern(ValuePattern.Pattern, out _) == true && (Provider == "Claude" || Provider == "ChatGPT" && c.Conversation != null || send?.TryGetCurrentPattern(InvokePattern.Pattern, out _) == true), operable && c.StableIdentity && stop?.TryGetCurrentPattern(InvokePattern.Pattern, out _) == true && Enabled(stop), operable && c.StableIdentity && (model?.TryGetCurrentPattern(InvokePattern.Pattern, out _) == true || model?.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out _) == true))
@@ -520,20 +537,22 @@ internal static partial class Program
         var text = Walk(root, 3500).Where(e => Type(e, ControlType.Text)).Select(Name).Where(n => !string.IsNullOrWhiteSpace(n));
         return string.Join("\n", text).Trim();
     }
-    private static BridgeReply Read(string expectedKey = "")
+    private static BridgeReply Read(string expectedKey = "", bool overview = false)
     {
         try
         {
+            if (Provider == "Antigravity") return new(true, ReadAntigravity());
             if (Provider == "Claude" && VitroHUD.Probe.ClaudeConnection.IsConfigured)
             {
                 try
                 {
                     var source = new VitroHUD.Probe.ClaudeConnection().Read();
-                    return expectedKey.Length == 0 || expectedKey == source.SourceKey ? new(true, source) : new(false, Error: "原会话连接已变化，请重新核对。");
+                    return expectedKey.Length == 0 || expectedKey == source.SourceKey ? new(true, overview ? Overview(source) : source) : new(false, Error: "原会话连接已变化，请重新核对。", Code: nameof(ResultCode.SourceChanged));
                 }
-                catch { return new(false, Error: "Claude 后台连接未就绪，请返回绑定的原会话；重开客户端后需重新执行连接脚本。"); }
+                catch { return new(false, Error: "Claude 后台连接未就绪，请返回绑定的原会话；重开客户端后需重新执行连接脚本。", Code: nameof(ResultCode.ClientUnavailable)); }
             }
-            if (Provider == "ChatGPT" && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 } selected)
+            var codexPipeConfigured = Provider == "ChatGPT" && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 };
+            if (codexPipeConfigured && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 } selected)
             {
                 try
                 {
@@ -542,12 +561,12 @@ internal static partial class Program
                         codexPipe?.Dispose(); codexPipe = null;
                         codexPipe = new(selected); codexConversation = selected;
                     }
-                    var pipeSource = codexPipe.Read();
-                    return expectedKey.Length == 0 || expectedKey == pipeSource.SourceKey ? new(true, pipeSource) : new(false, Error: "原会话连接已变化，请重新核对。");
+                    var pipeSource = codexPipe.Read(overview);
+                    return expectedKey.Length == 0 || expectedKey == pipeSource.SourceKey ? new(true, pipeSource) : new(false, Error: "原会话连接已变化，请重新核对。", Code: nameof(ResultCode.SourceChanged));
                 }
-                catch { codexPipe?.Dispose(); codexPipe = null; return new(false, Error: "无法连接绑定的 Codex 会话，请先在原客户端打开这段会话；侧栏会继续尝试连接。"); }
+                catch { codexPipe?.Dispose(); codexPipe = null; }
             }
-            if (backgroundBinding is { } bound && (expectedKey.Length == 0 || expectedKey == bound.Source.SourceKey))
+            if (!overview && backgroundBinding is { } bound && (expectedKey.Length == 0 || expectedKey == bound.Source.SourceKey))
             {
                 using var attached = OpenBoundPage(bound);
                 if (attached != null)
@@ -561,11 +580,11 @@ internal static partial class Program
                     if (!view.State.GetProperty("stableIdentity").GetBoolean() || view.State.GetProperty("identity").GetString() != bound.Identity)
                     {
                         backgroundBinding = null;
-                        return new(false, Error: "原客户端已切换会话，请重新连接");
+                        return new(false, Error: "原客户端已切换会话，请重新连接", Code: nameof(ResultCode.SourceChanged));
                     }
                     var live = WithBackground(bound.Source, view.State, true) with
                     {
-                        ClientMinimized = IsIconic((nint)bound.Source.WindowHandle),
+                        ClientMinimized = bound.Source.WindowHandle == 0 || IsIconic((nint)bound.Source.WindowHandle),
                         ObservedAt = DateTimeOffset.UtcNow, Messages = view.Messages
                     };
                     backgroundBinding = bound with { Source = live };
@@ -573,19 +592,36 @@ internal static partial class Program
                 }
             }
             var c = Locate();
-            if (c == null) return new(true, new() { Provider = Provider, Detail = "请打开官方客户端中的一段会话" });
-            var snapshot = Snapshot(c);
+            if (c == null)
+            {
+                var headless = ReadBackgroundWithoutWindow(expectedKey, overview);
+                if (headless != null) return headless;
+                if (codexPipeConfigured) return new(false, Error: "无法连接绑定的 Codex 会话，请先在原客户端打开这段会话；侧栏会继续尝试连接。", Code: nameof(ResultCode.ClientUnavailable));
+                return new(true, new() { Provider = Provider, Detail = "请打开官方客户端中的一段会话" });
+            }
+            var snapshot = Snapshot(c, overview);
+            if (overview)
+            {
+                using var overviewPage = BackgroundPage.Connect(Provider, c.Title, c.Window.Current.ProcessId);
+                if (overviewPage != null)
+                {
+                    var stateNow = overviewPage.State(snapshot.Model);
+                    return new(true, Overview(BackgroundSource(c, snapshot, overviewPage, stateNow)));
+                }
+                return new(true, Overview(snapshot));
+            }
             using var page = BackgroundPage.Connect(Provider, c.Title, c.Window.Current.ProcessId);
-            if (page == null) return expectedKey.Length == 0 || expectedKey == snapshot.SourceKey ? new(true, snapshot) : new(false, Error: "原客户端已切换会话，请重新连接");
+            if (page == null) return expectedKey.Length == 0 || expectedKey == snapshot.SourceKey ? new(true, snapshot) : new(false, Error: "原客户端已切换会话，请重新连接", Code: nameof(ResultCode.SourceChanged));
             var viewNow = page.ReadView(snapshot.Model, Provider);
             var connected = BackgroundSource(c, snapshot, page, viewNow.State) with { Messages = viewNow.Messages };
-            if (expectedKey.Length > 0 && expectedKey != connected.SourceKey) return new(false, Error: "原客户端已切换会话，请重新连接");
+            if (expectedKey.Length > 0 && expectedKey != connected.SourceKey) return new(false, Error: "原客户端已切换会话，请重新连接", Code: nameof(ResultCode.SourceChanged));
             if (viewNow.State.GetProperty("stableIdentity").GetBoolean() && viewNow.State.GetProperty("canRead").GetBoolean())
                 backgroundBinding = new(connected, c.Window.Current.ProcessId, page.TargetId, viewNow.State.GetProperty("identity").GetString()!);
             return new(true, connected);
         }
         catch (Exception ex) { return new(false, Error: SafeError(ex)); }
     }
+    private static SourceSnapshot Overview(SourceSnapshot source) => source with { Title = "", Draft = "", Messages = [] };
     private static SourceSnapshot BackgroundSource(Context context, SourceSnapshot source, BackgroundPage page, JsonElement state)
     {
         var strong = state.GetProperty("stableIdentity").GetBoolean();
@@ -620,8 +656,50 @@ internal static partial class Program
         }
         return true;
     }
+    private static BridgeReply? ReadBackgroundWithoutWindow(string expectedKey, bool overview)
+    {
+        var candidates = ClientDiscovery.RunningExecutables(Provider).Where(p => LocalEndpoint.PortsOwnedBy(p.ProcessId).Count > 0).ToList();
+        foreach (var (processId, _) in candidates)
+        {
+            using var page = BackgroundPage.Connect(Provider, "", processId);
+            if (page == null) continue;
+            var baseSnapshot = new SourceSnapshot { Provider = Provider, WindowHandle = 0, ClientMinimized = true };
+            if (overview)
+            {
+                var stateNow = page.State("");
+                var strong = stateNow.GetProperty("stableIdentity").GetBoolean();
+                var overviewSource = WithBackground(baseSnapshot, stateNow, strong) with
+                {
+                    SourceKey = strong ? Wire.Hash($"{Provider}|{processId}|0|page:{page.TargetId}|{stateNow.GetProperty("identity").GetString()}") : "",
+                    BackgroundConnected = strong,
+                    Status = strong ? "connected-background" : "unrecognized",
+                    Detail = strong ? "已连接官方会话 · 后台模式" : "已找到客户端，等待打开会话"
+                };
+                return new(true, Overview(overviewSource));
+            }
+            var viewNow = page.ReadView("", Provider);
+            var strongNow = viewNow.State.GetProperty("stableIdentity").GetBoolean();
+            var pageFailed = PageLoadFailed(viewNow.State);
+            var connected = WithBackground(baseSnapshot, viewNow.State, strongNow) with
+            {
+                SourceKey = strongNow ? Wire.Hash($"{Provider}|{processId}|0|page:{page.TargetId}|{viewNow.State.GetProperty("identity").GetString()}") : "",
+                BackgroundConnected = strongNow,
+                Status = pageFailed ? "client-error" : strongNow ? "connected-background" : "unrecognized",
+                Detail = pageFailed ? "已识别客户端 · 原客户端会话页面加载失败，请先在原客户端恢复"
+                    : strongNow ? "已连接官方会话 · 后台模式" : "已找到客户端，等待打开会话",
+                Capabilities = pageFailed || !strongNow ? new() : WithBackground(baseSnapshot, viewNow.State, strongNow).Capabilities,
+                Messages = strongNow ? viewNow.Messages : []
+            };
+            if (expectedKey.Length > 0 && expectedKey != connected.SourceKey) return new(false, Error: "原客户端已切换会话，请重新连接", Code: nameof(ResultCode.SourceChanged));
+            if (strongNow && viewNow.State.GetProperty("canRead").GetBoolean())
+                backgroundBinding = new(connected, processId, page.TargetId, viewNow.State.GetProperty("identity").GetString()!);
+            return new(true, connected);
+        }
+        return null;
+    }
     private static bool SameWindow(PageBinding binding)
     {
+        if (binding.Source.WindowHandle == 0) return ClientDiscovery.ProcessPath(Provider, binding.ProcessId) != null;
         if (!IsWindow((nint)binding.Source.WindowHandle)) return false;
         GetWindowThreadProcessId((nint)binding.Source.WindowHandle, out var processId);
         return processId == binding.ProcessId;
@@ -641,7 +719,8 @@ internal static partial class Program
         {
             var context = Locate();
             if (context?.Document == null || !context.StableIdentity || !context.Document.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)) return new(false, Error: "请先在 Claude 恢复并打开要连接的 Code 会话。");
-            var session = ClaudeConversationId(((ValuePattern)pattern).Current.Value);
+            var session = ClaudeCodeConversationId(((ValuePattern)pattern).Current.Value);
+            if (session.Length == 0) return new(false, Error: "Claude 后台连接脚本仅支持 Claude Code 本地会话；普通免费版对话请直接使用前台模式。");
             try
             {
                 var script = VitroHUD.Probe.ClaudeConnection.Prepare(request.Value, session, context.Window.Current.ProcessId, context.Window.Current.NativeWindowHandle);
@@ -678,14 +757,16 @@ internal static partial class Program
             return Read();
         }
         if (request.Op == "read") return Read(request.SourceKey);
+        if (request.Op == "overview") return Read(overview: true);
+        if (Provider == "Antigravity") return new(false, Error: "请在 Google Antigravity 原客户端操作。");
         if (request.SourceKey.Length == 0) return new(false, Error: "请先连接目标会话");
         if (Provider == "Claude" && VitroHUD.Probe.ClaudeConnection.IsConfigured)
         {
             try { return new VitroHUD.Probe.ClaudeConnection().Handle(request); }
-            catch { return new(false, Error: "Claude 后台连接已失效，请重新连接原会话。"); }
+            catch { return new(false, Error: "Claude 后台连接已失效，请重新连接原会话。", Code: nameof(ResultCode.ClientUnavailable)); }
         }
-        if (Provider == "ChatGPT" && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 } selectedConversation)
-            return codexPipe != null && selectedConversation == codexConversation ? codexPipe.Handle(request) : new(false, Error: "后台会话连接已变化，请重新核对。");
+        if (Provider == "ChatGPT" && codexPipe != null && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 } selectedConversation && selectedConversation == codexConversation)
+            return codexPipe.Handle(request);
         if (backgroundBinding is { } bound && bound.Source.SourceKey == request.SourceKey)
         {
             using var attached = OpenBoundPage(bound);
@@ -693,7 +774,24 @@ internal static partial class Program
                 () => SameWindow(bound) && attached.State(bound.Source.Model).GetProperty("identity").GetString() == bound.Identity);
         }
         var c = Locate(request.SourceKey) ?? Locate();
-        if (c == null) return new(false, Error: "原客户端已切换会话，操作已取消");
+        if (c == null)
+        {
+            foreach (var (processId, _) in ClientDiscovery.RunningExecutables(Provider).Where(p => LocalEndpoint.PortsOwnedBy(p.ProcessId).Count > 0))
+            {
+                using var headlessPage = BackgroundPage.Connect(Provider, "", processId);
+                if (headlessPage == null) continue;
+                var stateNow = headlessPage.State("");
+                var identityNow = stateNow.GetProperty("identity").GetString() ?? "";
+                if (!stateNow.GetProperty("stableIdentity").GetBoolean()) continue;
+                var keyNow = Wire.Hash($"{Provider}|{processId}|0|page:{headlessPage.TargetId}|{identityNow}");
+                if (keyNow != request.SourceKey) continue;
+                var sourceNow = WithBackground(new() { Provider = Provider, WindowHandle = 0, ClientMinimized = true }, stateNow, true) with { SourceKey = keyNow };
+                var bindingNow = new PageBinding(sourceNow, processId, headlessPage.TargetId, identityNow);
+                backgroundBinding = bindingNow;
+                return HandleBackground(sourceNow, headlessPage, request, () => SameWindow(bindingNow) && headlessPage.State(sourceNow.Model).GetProperty("identity").GetString() == identityNow);
+            }
+            return new(false, Error: "原客户端已切换会话，操作已取消", Code: nameof(ResultCode.SourceChanged));
+        }
         using (var page = BackgroundPage.Connect(Provider, c.Title, c.Window.Current.ProcessId))
             if (page != null)
             {
@@ -701,14 +799,14 @@ internal static partial class Program
                 var identity = state.GetProperty("identity").GetString();
                 if (state.GetProperty("stableIdentity").GetBoolean())
                 {
-                    if (source.SourceKey != request.SourceKey) return new(false, Error: "原客户端会话身份已变化，操作已取消");
+                    if (source.SourceKey != request.SourceKey) return new(false, Error: "原客户端会话身份已变化，操作已取消", Code: nameof(ResultCode.SourceChanged));
                     var binding = new PageBinding(source, c.Window.Current.ProcessId, page.TargetId, identity!);
                     backgroundBinding = binding;
                     return HandleBackground(source, page, request, () => SameWindow(binding) && page.State(source.Model).GetProperty("identity").GetString() == identity);
                 }
             }
-        if (c.Key != request.SourceKey) return new(false, Error: "原客户端已切换会话，操作已取消");
-        if (!c.StableIdentity) return new(false, Error: "尚未可靠确认当前会话身份，请在官方客户端操作；侧栏继续同步内容和模型。");
+        if (c.Key != request.SourceKey) return new(false, Error: "原客户端已切换会话，操作已取消", Code: nameof(ResultCode.SourceChanged));
+        if (!c.StableIdentity) return new(false, Error: "尚未可靠确认当前会话身份，请在官方客户端操作；侧栏继续同步内容和模型。", Code: nameof(ResultCode.SourceChanged));
         var minimized = IsIconic(c.Window.Current.NativeWindowHandle);
         if (minimized)
         {
@@ -721,14 +819,14 @@ internal static partial class Program
             if (string.IsNullOrWhiteSpace(request.Text)) return new(false, Error: "请输入消息");
             var state = Snapshot(c);
             if (state.IsGenerating) return new(false, Error: "原客户端正在生成，请等待完成");
-            if (state.Status == "client-error") return new(false, Error: state.Detail);
+            if (state.Status == "client-error") return new(false, Error: state.Detail, Code: nameof(ResultCode.ClientPageFailed));
             var input = Editor(c); var button = SendButton(c);
             if (input == null || !input.TryGetCurrentPattern(ValuePattern.Pattern, out var value)) return new(false, Error: "当前客户端未提供可写输入框");
             object? action = null;
             if (Provider is not ("Claude" or "ChatGPT") && (button == null || !button.TryGetCurrentPattern(InvokePattern.Pattern, out action))) return new(false, Error: "未能可靠识别发送按钮");
             var vp = (ValuePattern)value;
             if (vp.Current.IsReadOnly) return new(false, Error: "客户端输入框当前只读");
-            if (!string.IsNullOrWhiteSpace(DraftValue(input))) return new(false, Error: "原客户端已有草稿，请先处理原草稿");
+            if (!string.IsNullOrWhiteSpace(DraftValue(input))) return new(false, Error: "原客户端已有草稿，请先处理原草稿", Code: nameof(ResultCode.DraftConflict));
             if (request.AllowForegroundInput && !minimized)
             {
                 if (!ForegroundInput.Paste(input, c.Window.Current.NativeWindowHandle, request.OriginWindow, request.Text, out var inputError)) return new(false, Error: inputError);
@@ -739,14 +837,14 @@ internal static partial class Program
             {
                 Thread.Sleep(120);
                 var refreshed = Locate(request.SourceKey);
-                if (refreshed == null) return new(false, Error: "会话已变更；已取消提交，请检查原草稿");
+                if (refreshed == null) return new(false, Error: "会话已变更；已取消提交，请检查原草稿", Code: nameof(ResultCode.SourceChanged));
                 c = refreshed;
                 if (NormalizeDraft(DraftValue(Editor(c))) == NormalizeDraft(request.Text) && Enabled(SendButton(c))) break;
             }
             // Recheck after editing; never submit if the source changed.
             c = Locate(request.SourceKey);
-            if (c == null) return new(false, Error: "会话已变更；消息保留在原客户端草稿中");
-            if (DraftValue(Editor(c)).Replace("\r\n", "\n").TrimEnd('\n') != request.Text.Replace("\r\n", "\n").TrimEnd('\n')) return new(false, Error: "原客户端草稿与待发送内容不同，已取消提交，请检查原草稿。");
+            if (c == null) return new(false, Error: "会话已变更；消息保留在原客户端草稿中", Code: nameof(ResultCode.SourceChanged));
+            if (DraftValue(Editor(c)).Replace("\r\n", "\n").TrimEnd('\n') != request.Text.Replace("\r\n", "\n").TrimEnd('\n')) return new(false, Error: "原客户端草稿与待发送内容不同，已取消提交，请检查原草稿。", Code: nameof(ResultCode.DraftConflict));
             button = SendButton(c);
             if (!Enabled(button) || button?.TryGetCurrentPattern(InvokePattern.Pattern, out action) != true) return new(false, Error: "客户端未接受后台输入。可开启“发送时激活原客户端”，或在原客户端处理草稿。");
             ((InvokePattern)action!).Invoke();
@@ -758,7 +856,7 @@ internal static partial class Program
                 if (accepted == null) break;
                 if (NormalizeDraft(DraftValue(Editor(accepted))).Length == 0) return new(true, Snapshot(accepted));
             }
-            return new(false, Error: "提交结果待确认，请检查原客户端；不会自动重发。");
+            return new(false, Error: "提交结果待确认，请检查原客户端；不会自动重发。", Code: nameof(ResultCode.SubmissionUnknown));
         }
         if (request.Op == "stop")
         {
@@ -789,15 +887,39 @@ internal static partial class Program
         }
         return new(false, Error: "不支持的操作");
     }
+    private static ModelQuota? ReadCodexBackgroundQuota(JsonElement state, string modelId)
+    {
+        if (Provider != "ChatGPT" || modelId.Length == 0) return null;
+        var identity = state.TryGetProperty("identity", out var idProp) ? idProp.GetString() ?? "" : "";
+        var match = Regex.Match(identity, @"\|conversation:(?:chatgpt:)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", RegexOptions.IgnoreCase);
+        if (!match.Success) return null;
+        var threadId = match.Groups[1].Value;
+        if (backgroundCodexQuota == null || !string.Equals(backgroundCodexThread, threadId, StringComparison.OrdinalIgnoreCase))
+        {
+            backgroundCodexThread = threadId;
+            backgroundCodexQuota = new(threadId);
+        }
+        var now = DateTimeOffset.UtcNow;
+        var slug = Regex.Replace(modelId.Trim().ToLowerInvariant(), @"\s+", "-");
+        var quota = backgroundCodexQuota.Read(modelId, now) ?? (slug != modelId ? backgroundCodexQuota.Read(slug, now) : null);
+        return quota == null ? null : quota with { Model = modelId };
+    }
     private static SourceSnapshot WithBackground(SourceSnapshot source, JsonElement state, bool stable)
     {
         var model = state.GetProperty("model").GetString();
+        var (modelId, effort) = VitroHUD.Probe.ModelQuotaReader.ParseModel(model ?? "");
+        var effectiveModelId = modelId.Length == 0 ? source.ModelId : modelId;
+        var quota = source.Quota?.Matches(effectiveModelId, DateTimeOffset.UtcNow) == true
+            ? source.Quota
+            : ReadCodexBackgroundQuota(state, effectiveModelId);
         return source with
         {
             BackgroundConnected = true, Status = "connected-background", Detail = "已连接官方会话 · 后台模式",
             Title = state.GetProperty("title").GetString() ?? source.Title,
             Draft = state.GetProperty("draft").GetString() ?? "", IsGenerating = state.GetProperty("stop").GetBoolean(),
             Model = string.IsNullOrWhiteSpace(model) ? source.Model : model.Replace("选择模型，当前 ", "").Replace("，推理等级 ", " ").Replace("Model: ", ""),
+            ModelId = effectiveModelId, Effort = modelId.Length == 0 ? source.Effort : effort,
+            Quota = quota,
             Capabilities = new(state.GetProperty("canRead").GetBoolean(), stable && state.GetProperty("canRead").GetBoolean() && state.GetProperty("editor").GetBoolean() && state.GetProperty("send").GetBoolean(), stable && state.GetProperty("stop").GetBoolean(), stable && state.GetProperty("modelEnabled").GetBoolean())
         };
     }
@@ -810,22 +932,23 @@ internal static partial class Program
         {
             if (string.IsNullOrWhiteSpace(request.Text)) return new(false, Error: "请输入消息");
             if (before.GetProperty("stop").GetBoolean()) return new(false, Error: "原客户端正在生成，请等待完成");
-            if (!string.IsNullOrWhiteSpace(before.GetProperty("draft").GetString())) return new(false, Error: "原客户端已有草稿，请先处理原草稿");
-            if (!StillBound()) return new(false, Error: "原客户端已切换会话，后台输入已取消");
+            if (!string.IsNullOrWhiteSpace(before.GetProperty("draft").GetString())) return new(false, Error: "原客户端已有草稿，请先处理原草稿", Code: nameof(ResultCode.DraftConflict));
+            if (!StillBound()) return new(false, Error: "原客户端已切换会话，后台输入已取消", Code: nameof(ResultCode.SourceChanged));
             DiagnosticLog.Write(LogEvent.SendInputStarted, Provider, "send", request: activeTrace, source: source.SourceKey);
             if (!page.InsertText(request.Text, identity!)) return new(false, Error: "原客户端未接受后台输入，或会话、草稿已变化；已取消提交，请检查原草稿。");
             var after = page.State(source.Model);
+            static bool SendReady(JsonElement current) => !current.TryGetProperty("sendReady", out var ready) || ready.ValueKind != JsonValueKind.False;
             var editReceipt = Stopwatch.StartNew();
-            while (NormalizeDraft(after.GetProperty("draft").GetString() ?? "") != NormalizeDraft(request.Text) && editReceipt.ElapsedMilliseconds < 1200)
+            while ((NormalizeDraft(after.GetProperty("draft").GetString() ?? "") != NormalizeDraft(request.Text) || !SendReady(after)) && editReceipt.ElapsedMilliseconds < 1500)
             {
-                if (!StillBound()) return new(false, Error: "会话已变化，已取消提交，请检查原草稿");
+                if (!StillBound()) return new(false, Error: "会话已变化，已取消提交，请检查原草稿", Code: nameof(ResultCode.SourceChanged));
                 Thread.Sleep(80); after = page.State(source.Model);
             }
-            if (!StillBound()) return new(false, Error: "会话已变化，消息保留在原客户端草稿中");
-            if (after.GetProperty("stop").GetBoolean() || NormalizeDraft(after.GetProperty("draft").GetString() ?? "") != NormalizeDraft(request.Text)) return new(false, Error: "后台输入未核对一致，已取消提交，请检查原草稿");
+            if (!StillBound()) return new(false, Error: "会话已变化，消息保留在原客户端草稿中", Code: nameof(ResultCode.SourceChanged));
+            if (after.GetProperty("stop").GetBoolean() || NormalizeDraft(after.GetProperty("draft").GetString() ?? "") != NormalizeDraft(request.Text)) return new(false, Error: "后台输入未核对一致，已取消提交，请检查原草稿", Code: nameof(ResultCode.DraftConflict));
             DiagnosticLog.Write(LogEvent.SendInputVerified, Provider, "send", request: activeTrace, source: source.SourceKey);
             // One invocation only. Never retry an uncertain submission.
-            if (!page.Click("send", source.Model, expectedIdentity: identity, expectedDraft: request.Text)) return new(false, Error: "原客户端发送按钮、会话或草稿已变化，提交已取消");
+            if (!page.Click("send", source.Model, expectedIdentity: identity, expectedDraft: request.Text)) return new(false, Error: "原客户端发送按钮、会话或草稿已变化，提交已取消", Code: nameof(ResultCode.DraftConflict));
             DiagnosticLog.Write(LogEvent.SendInvoked, Provider, "send", request: activeTrace, source: source.SourceKey);
             var receipt = Stopwatch.StartNew();
             while (receipt.ElapsedMilliseconds < 1100)
@@ -839,12 +962,12 @@ internal static partial class Program
                     return new(true);
                 }
             }
-            return new(false, Error: "提交结果待确认，请检查原客户端；消息不会自动重发。");
+            return new(false, Error: "提交结果待确认，请检查原客户端；消息不会自动重发。", Code: nameof(ResultCode.SubmissionUnknown));
         }
         if (request.Op == "stop") return StillBound() && page.Click("stop", source.Model, expectedIdentity: identity) ? new(true) : new(false, Error: "后台停止按钮不可用");
         if (request.Op is "model-menu" or "choose-model")
         {
-            if (!StillBound()) return new(false, Error: "原客户端已切换会话，模型操作已取消");
+            if (!StillBound()) return new(false, Error: "原客户端已切换会话，模型操作已取消", Code: nameof(ResultCode.SourceChanged));
             if (request.MenuPath?.Count > 4) return new(false, Error: "模型菜单路径已失效，请重新打开");
             if (page.Choices().Count > 0 && request.Op == "choose-model") { page.Click("model", source.Model, expectedIdentity: identity); Thread.Sleep(80); }
             if (page.Choices().Count == 0) { if (!page.Click("model", source.Model, expectedIdentity: identity)) return new(false, Error: "后台模型入口不可用"); Thread.Sleep(120); }
@@ -862,7 +985,7 @@ internal static partial class Program
             var selection = Stopwatch.StartNew();
             while (selection.ElapsedMilliseconds < 1000)
             {
-                if (!StillBound()) return new(false, Error: "原客户端已切换会话，模型选择未确认");
+                if (!StillBound()) return new(false, Error: "原客户端已切换会话，模型选择未确认", Code: nameof(ResultCode.SourceChanged));
                 var actual = page.State(source.Model);
                 if (ModelChoiceMatches(actual.GetProperty("model").GetString() ?? "", request.Value))
                 {
@@ -902,6 +1025,7 @@ internal static partial class Program
     }
     private static int SelfTest()
     {
+        if (!ModelQuotaChecks()) return 49;
         if (Wire.Hash("a") != Wire.Hash("a") || Wire.Hash("a") == Wire.Hash("b")) return 1;
         var req = JsonSerializer.Deserialize<BridgeRequest>("{\"op\":\"send\",\"sourceKey\":\"x\",\"text\":\"测试\\n第二行\"}", Wire.Json)!;
         if (req.Text != "测试\n第二行") return 2;
@@ -911,7 +1035,10 @@ internal static partial class Program
         if (IsComposer("ChatGPT", "搜索聊天", "ProseMirror")) return 6;
         var transcript = SplitTranscript("你说：\n你好\nChatGPT 说：\n你好\n你说：\n你好");
         if (transcript.Count != 3 || transcript[0].Role != "user" || transcript[1].Role != "assistant" || transcript[2].Text != "你好") return 7;
-        if (ClaudeConversationId("app://localhost/epitaxy?coldLaunch=1").Length != 0 || ClaudeConversationId("app://localhost/epitaxy/local_11111111-2222-4333-8444-555555555555") != "local_11111111-2222-4333-8444-555555555555") return 8;
+        if (ClaudeConversationId("app://localhost/epitaxy?coldLaunch=1").Length != 0
+            || ClaudeConversationId("app://localhost/epitaxy/local_11111111-2222-4333-8444-555555555555") != "local_11111111-2222-4333-8444-555555555555"
+            || ClaudeConversationId("https://claude.ai/chat/11111111-2222-4333-8444-555555555555") != "11111111-2222-4333-8444-555555555555"
+            || ClaudeCodeConversationId("https://claude.ai/chat/11111111-2222-4333-8444-555555555555").Length != 0) return 8;
         var menuRequest = JsonSerializer.Deserialize<BridgeRequest>("{\"op\":\"choose-model\",\"menuPath\":[\"推理等级 Max\"],\"value\":\"High\"}", Wire.Json)!;
         if (menuRequest.MenuPath?.Single() != "推理等级 Max" || menuRequest.Value != "High") return 9;
         if (!IsEmptyPlaceholder("和 Codex 一起工作\n", "和 Codex 一起工作", true, true)

@@ -31,7 +31,18 @@ Check(!ClientPageIdentity.SameTitle("DeepSeek", "", ""), "unnamed targets reject
 Check(ClientPageIdentity.DebugEndpoint("ws://127.0.0.1:12345/devtools/page/test", 12345, "page"), "owned endpoint shape");
 foreach (var uri in new[] { "ws://127.0.0.1:12346/devtools/page/test", "ws://127.0.0.2:12345/devtools/page/test", "ws://example.invalid:12345/devtools/page/test", "ws://127.0.0.1:12345/other", "ws://user:secret@127.0.0.1:12345/devtools/page/test" })
     Check(!ClientPageIdentity.DebugEndpoint(uri, 12345, "page"), "endpoint redirect rejected");
+Check(ClientActivation.WindowsAppsAppId(@"C:\Program Files\WindowsApps\OpenAI.Codex_26.1027.0.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe") == "OpenAI.Codex_2p2nqsd0c76g0!App", "WindowsApps standard subfolder appId");
+Check(ClientActivation.WindowsAppsAppId(@"C:\Program Files\WindowsApps\OpenAI.Codex_26.1027.0.0_x64__2p2nqsd0c76g0\Codex.exe") == "OpenAI.Codex_2p2nqsd0c76g0!App", "WindowsApps root exe appId");
+Check(ClientActivation.WindowsAppsAppId(@"C:\Program Files\WindowsApps\Claude_4.4212.0.0_x64__pzs8sxrjxfjjc\app\sub\Claude.exe") == "Claude_pzs8sxrjxfjjc!Claude", "WindowsApps nested Claude appId");
+foreach (var bad in new[] { @"C:\Program Files\WindowsApps\MalformedPackage\app\ChatGPT.exe", @"C:\Program Files\WindowsApps\OpenAI.Codex_26.1027.0.0_x64__\app\ChatGPT.exe", @"C:\Tools\OpenAI\ChatGPT.exe", @"\\server\share\WindowsApps\OpenAI.Codex_1.0_x64__abc\app\ChatGPT.exe" })
+    Check(ClientActivation.WindowsAppsAppId(bad) == null, "malformed or non-WindowsApps appId rejected: " + bad);
 var root = Path.Combine(Path.GetTempPath(), "VitroHUD-discovery-" + Guid.NewGuid().ToString("N"));
+var runningExecutable = Environment.ProcessPath ?? throw new InvalidOperationException("Test executable path is unavailable");
+var refusedRunningExecutable = false;
+try { ClientActivation.ThrowIfRunning(runningExecutable); }
+catch (InvalidOperationException error) when (error.Message == "请先从原客户端菜单退出，再连接后台会话。") { refusedRunningExecutable = true; }
+Check(refusedRunningExecutable, "running executable blocks duplicate activation");
+ClientActivation.ThrowIfRunning(Path.Combine(root, Path.GetFileName(runningExecutable)));
 try
 {
     var installed = Path.Combine(root, "custom portable 路径", "app-0.0.1");

@@ -64,23 +64,27 @@ internal static class NativeWindow
             if (!GetWindowRect(window, out var bounds)) return;
             Update(window, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, GetDpiForWindow(window));
         }
-        internal void Update(nint window, int width, int height, uint dpi, double inset = 0, double radius = CornerRadius, IReadOnlyList<GlassPoint>? outline = null, bool includeBody = true)
+        internal void Update(nint window, int width, int height, uint dpi, double inset = 0, double radius = CornerRadius, IReadOnlyList<IReadOnlyList<GlassPoint>>? outlines = null, bool includeBody = true)
         {
             if (width <= 0 || height <= 0) return;
             var scale = dpi / 96d;
             var diameter = (int)Math.Round(radius * 2 * scale);
             var side = (int)Math.Round(inset * scale);
-            Point[]? polygon = null; var hash = new HashCode();
-            if (outline is { Count: > 2 })
+            var polygons = outlines?.Select(outline => outline.Select(p => new Point
             {
-                polygon = outline.Select(p => new Point { X = (int)Math.Round(p.X * scale), Y = (int)Math.Round(p.Y * scale) }).ToArray();
+                X = (int)Math.Round(p.X * scale), Y = (int)Math.Round(p.Y * scale)
+            }).ToArray()).ToArray() ?? [];
+            var hash = new HashCode();
+            foreach (var polygon in polygons)
+            {
+                hash.Add(polygon.Length);
                 foreach (var p in polygon) { hash.Add(p.X); hash.Add(p.Y); }
             }
-            var next = (width, height, diameter, side, polygon == null ? 0 : hash.ToHashCode(), includeBody);
+            var next = (width, height, diameter, side, hash.ToHashCode(), includeBody);
             if (applied == next) return;
             var region = includeBody ? CreateRoundRectRgn(side, 0, width - side + 1, height + 1, diameter, diameter) : CreateRectRgn(0, 0, 0, 0);
             if (region == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "无法建立玻璃窗口圆角区域");
-            if (polygon != null)
+            foreach (var polygon in polygons)
             {
                 var handle = CreatePolygonRgn(polygon, polygon.Length, 1);
                 if (handle == 0) { DeleteObject(region); throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "无法建立侧边入口轮廓"); }

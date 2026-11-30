@@ -1,8 +1,10 @@
+using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 
 namespace VitroHUD.Desktop;
@@ -104,26 +106,74 @@ internal static class TranscriptRenderer
 
     private static FrameworkElement MakeCode(FormattedBlock block, TextStyle style, bool pure)
     {
-        var code = MakeText(block.Text, style, wrap: false);
+        var codeSize = Math.Max(12, Math.Round(style.FontSize * 0.8));
+        var codeStyle = style with { FontSize = codeSize, LineHeight = Math.Max(codeSize * 1.45, codeSize + 5) };
+        var code = MakeText(block.Text, codeStyle, wrap: false);
         code.FontFamily = CodeFont;
-        var content = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
-        if (!pure && !string.IsNullOrWhiteSpace(block.Language))
-            content.Children.Add(MakeText(block.Language, style with { FontSize = 12, LineHeight = 19, Foreground = (Brush)style.Colors["SecondaryTextBrush"] }));
-        content.Children.Add(new ScrollViewer
+        var container = new StackPanel { Spacing = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        if (!pure)
+        {
+            var header = new Grid
+            {
+                Background = (Brush)style.Colors["CodeHeaderBrush"],
+                BorderBrush = (Brush)style.Colors["DividerBrush"],
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(10, 5, 6, 5)
+            };
+            header.ColumnDefinitions.Add(new ColumnDefinition());
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var lang = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(block.Language) ? "代码" : block.Language,
+                FontSize = 11,
+                FontFamily = CodeFont,
+                Foreground = (Brush)style.Colors["SecondaryTextBrush"],
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var copy = new Button
+            {
+                Content = "复制代码",
+                FontSize = 11,
+                Padding = new Thickness(7, 2, 7, 2),
+                MinHeight = 20,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Foreground = (Brush)style.Colors["SecondaryTextBrush"]
+            };
+            ToolTipService.SetToolTip(copy, "复制这段代码");
+            copy.Click += async (_, _) =>
+            {
+                var package = new DataPackage();
+                package.SetText(block.Text ?? "");
+                Clipboard.SetContent(package);
+                copy.Content = "✓ 已复制";
+                copy.Foreground = (Brush)style.Colors["AccentTextBrush"];
+                await Task.Delay(1200);
+                copy.Content = "复制代码";
+                copy.Foreground = (Brush)style.Colors["SecondaryTextBrush"];
+            };
+            Grid.SetColumn(copy, 1);
+            header.Children.Add(lang);
+            header.Children.Add(copy);
+            container.Children.Add(header);
+        }
+        container.Children.Add(new ScrollViewer
         {
             HorizontalScrollMode = ScrollMode.Enabled,
             HorizontalScrollBarVisibility = pure ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto,
             VerticalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(10, 8, 10, 8),
             Content = code
         });
         return new Border
         {
             Background = (Brush)style.Colors["CodeSurfaceBrush"],
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8, 10, 8),
-            Child = content
+            BorderBrush = (Brush)style.Colors["DividerBrush"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Child = container
         };
     }
 
@@ -152,34 +202,45 @@ internal static class TranscriptRenderer
             foreach (var row in rows) fallback.Children.Add(MakeText(row.Text, style));
             return fallback;
         }
+        var tableFontSize = Math.Max(12, Math.Round(style.FontSize * 0.85));
+        var tableStyle = style with { FontSize = tableFontSize, LineHeight = Math.Max(18, Math.Round(tableFontSize * 1.45)) };
         var table = new Grid();
         for (var column = 0; column < columns; column++)
-            table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 100, MaxWidth = 220 });
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 64, MaxWidth = 220 });
         for (var row = 0; row < cells.Length; row++)
         {
             table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (var column = 0; column < columns; column++)
             {
+                var content = MakeText(column < cells[row].Length ? cells[row][column] : "", tableStyle);
+                if (row == 0) content.FontWeight = FontWeights.SemiBold;
                 var cell = new Border
                 {
+                    Background = row == 0 ? (Brush)style.Colors["TableHeaderBrush"] : new SolidColorBrush(Colors.Transparent),
                     BorderBrush = (Brush)style.Colors["TableRuleBrush"],
-                    BorderThickness = new Thickness(0, 0, 1, 1),
-                    Padding = new Thickness(7, 4, 7, 4),
-                    Child = MakeText(column < cells[row].Length ? cells[row][column] : "", style)
+                    BorderThickness = new Thickness(0, 0, column < columns - 1 ? 1 : 0, row < cells.Length - 1 ? 1 : 0),
+                    Padding = new Thickness(8, 5, 8, 5),
+                    Child = content
                 };
                 Grid.SetRow(cell, row);
                 Grid.SetColumn(cell, column);
                 table.Children.Add(cell);
             }
         }
-        return new ScrollViewer
+        return new Border
         {
-            HorizontalScrollMode = ScrollMode.Enabled,
-            HorizontalScrollBarVisibility = style.Pure ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto,
-            VerticalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Content = table
+            BorderBrush = (Brush)style.Colors["TableRuleBrush"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Child = new ScrollViewer
+            {
+                HorizontalScrollMode = ScrollMode.Enabled,
+                HorizontalScrollBarVisibility = style.Pure ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto,
+                VerticalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = table
+            }
         };
     }
 

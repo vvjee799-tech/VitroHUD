@@ -13,7 +13,8 @@ internal sealed class BrokerClient(string provider) : IDisposable
         await gate.WaitAsync();
         request = request with { TraceId = Guid.TryParseExact(request.TraceId, "N", out _) ? request.TraceId : Guid.NewGuid().ToString("N") };
         var elapsed = Stopwatch.StartNew(); var attempted = false;
-        if (request.Op != "read") DiagnosticLog.Write(LogEvent.RequestStarted, provider, request.Op, request: request.TraceId, source: request.SourceKey);
+        var reading = request.Op is "read" or "overview";
+        if (!reading) DiagnosticLog.Write(LogEvent.RequestStarted, provider, request.Op, request: request.TraceId, source: request.SourceKey);
         try
         {
             EnsureStarted();
@@ -21,7 +22,7 @@ internal sealed class BrokerClient(string provider) : IDisposable
             attempted = true;
             await process!.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request, Wire.Json));
             await process.StandardInput.FlushAsync();
-            var line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(request.Op == "read" ? 9 : 20));
+            var line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(reading ? 9 : 20));
             var reply = line == null ? new(false, Error: request.Op == "send" ? "提交结果待确认，请检查原客户端。不会自动重发。" : "连接进程已结束", Code: request.Op == "send" ? nameof(ResultCode.SubmissionUnknown) : nameof(ResultCode.TransportFailed))
                 : JsonSerializer.Deserialize<BridgeReply>(line, Wire.Json) ?? new BridgeReply(false, Error: request.Op == "send" ? "提交结果待确认，请检查原客户端。不会自动重发。" : "无效的连接响应", Code: (request.Op == "send" ? ResultCode.SubmissionUnknown : ResultCode.InvalidResponse).ToString());
             return Observe(reply);
@@ -36,8 +37,8 @@ internal sealed class BrokerClient(string provider) : IDisposable
         BridgeReply Observe(BridgeReply reply)
         {
             var code = ReplyResult.Code(reply);
-            if (request.Op == "read" && reply.Snapshot?.Status == "client-error") code = ResultCode.ClientPageFailed;
-            if (request.Op != "read") DiagnosticLog.Write(LogEvent.RequestFinished, provider, request.Op, code, request.TraceId, request.SourceKey, elapsed.ElapsedMilliseconds);
+            if (reading && reply.Snapshot?.Status == "client-error") code = ResultCode.ClientPageFailed;
+            if (!reading) DiagnosticLog.Write(LogEvent.RequestFinished, provider, request.Op, code, request.TraceId, request.SourceKey, elapsed.ElapsedMilliseconds);
             else
             {
                 var signature = $"{reply.Ok}|{code}|{reply.Snapshot?.Status}|{reply.Snapshot?.SourceKey}|{reply.Snapshot?.BackgroundConnected}";

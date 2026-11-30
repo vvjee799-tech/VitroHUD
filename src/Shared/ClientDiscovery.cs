@@ -17,6 +17,7 @@ internal static class ClientDiscovery
         "DeepSeek" => ["DeepSeek Harness.exe", "DeepSeekHarness.exe", "deepseek-harness.exe", "dsh-desktop.exe", "DSH Desktop.exe"],
         "Claude" => ["Claude.exe"],
         "ChatGPT" => ["ChatGPT.exe", "Codex.exe"],
+        "Antigravity" => ["Antigravity.exe", "Antigravity IDE.exe"],
         _ => []
     };
     internal static bool MatchesName(string provider, string value) => provider switch
@@ -24,6 +25,7 @@ internal static class ClientDiscovery
         "DeepSeek" => Normalize(value) is "deepseekharness" or "dshdesktop" or "@deepseekai/dshdesktop",
         "Claude" => Normalize(value) is "claude" or "claudedesktop",
         "ChatGPT" => Normalize(value) is "chatgpt" or "codex" or "openaicodex" or "openaichatgptdesktop",
+        "Antigravity" => Normalize(value) is "antigravity" or "googleantigravity" or "antigravityide" or "googleantigravityide",
         _ => false
     };
     internal static bool MatchesIdentity(string provider, string fileName, string product, string description, string originalName)

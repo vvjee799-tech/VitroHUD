@@ -91,13 +91,13 @@ public sealed partial class MainWindow
     private void Collapse()
     {
         if (!ready || collapsed) return;
-        modelFlyout?.Hide(); clientFlyout?.Hide(); Root.ContextFlyout?.Hide(); CancelClientGesture(); clientPreview?.HidePreview();
+        HideEntryMenus(); CancelClientGesture(); StopEntryMotion(); HideFloatingEntries();
         if (!compactAnimating)
         {
             expandedBounds = new(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
             var scale = NativeWindow.GetDpiForWindow(hwnd) / 96d;
             var width = (int)Math.Round(CompactWidth * scale); var height = (int)Math.Round(CompactHeight * scale);
-            var x = expandedBounds.X + expandedBounds.Width - (int)Math.Round(ClientHandlePlacement.Gutter * scale) - width;
+            var x = expandedBounds.X + expandedBounds.Width - (int)Math.Round(EntryLayout.Gutter * scale) - width;
             var y = expandedBounds.Y + expandedBounds.Height - height;
             compactBounds = ConstrainCompactBounds(settings.CompactWidgetX ?? x, settings.CompactWidgetY ?? y, width, height);
         }
@@ -108,17 +108,19 @@ public sealed partial class MainWindow
     internal void Restore()
     {
         CancelCompactDrag();
+        passThrough = false;
         NativeWindow.PassThrough(hwnd, false);
         if (collapsed)
         {
             var area = DisplayArea.GetFromPoint(new PointInt32(expandedBounds.X + expandedBounds.Width / 2,
                 expandedBounds.Y + expandedBounds.Height / 2), DisplayAreaFallback.Nearest).WorkArea;
-            expandedBounds.Width = Math.Min(expandedBounds.Width, area.Width); expandedBounds.Height = Math.Min(expandedBounds.Height, area.Height);
-            expandedBounds.X = Math.Clamp(expandedBounds.X, area.X, Math.Max(area.X, area.X + area.Width - expandedBounds.Width));
+            var gutter = (int)Math.Round(EntryLayout.Gutter * SidebarScale);
+            expandedBounds.Width = Math.Min(expandedBounds.Width, area.Width + 2 * gutter); expandedBounds.Height = Math.Min(expandedBounds.Height, area.Height);
+            expandedBounds.X = Math.Clamp(expandedBounds.X, area.X - gutter, area.X + area.Width + gutter - expandedBounds.Width);
             expandedBounds.Y = Math.Clamp(expandedBounds.Y, area.Y, Math.Max(area.Y, area.Y + area.Height - expandedBounds.Height));
             collapsed = false; Title = "VitroHUD · 官方会话投射"; BeginCompactAnimation(0);
         }
-        AppWindow.Show(); Activate(); NativeWindow.SetForegroundWindow(hwnd); SyncWindowGeometry();
+        AppWindow.Show(); Activate(); NativeWindow.SetForegroundWindow(hwnd); PaintClientHandle(); SyncWindowGeometry();
     }
     private void BeginCompactAnimation(double target)
     {
@@ -130,7 +132,8 @@ public sealed partial class MainWindow
         ExpandedContent.HorizontalAlignment = HorizontalAlignment.Right; ExpandedContent.VerticalAlignment = VerticalAlignment.Bottom;
         ExpandedContent.IsHitTestVisible = false;
         CollapsedWidget.Visibility = Visibility.Visible; ClientHandleLayer.Visibility = Visibility.Collapsed; WindowDragHandle.Visibility = Visibility.Collapsed;
-        PureModeButton.Visibility = Visibility.Collapsed;
+        PureModeHotspot.Visibility = Visibility.Collapsed;
+        ShellPath.Visibility = Visibility.Collapsed; TintLayer.Visibility = Visibility.Visible;
         ShellRim.Visibility = EdgeHighlightLayer.Visibility = Visibility.Visible;
         if (!motionSettings.AnimationsEnabled) { compactProgress = target; compactContentOpacity = target == 0 ? 1 : 0; PaintCompactFrame(); CompleteCompactAnimation(); }
         else PaintCompactFrame();
@@ -150,7 +153,7 @@ public sealed partial class MainWindow
             (int)Math.Round(GlassMotion.Lerp(expandedBounds.Y, compactBounds.Y, p)),
             (int)Math.Round(GlassMotion.Lerp(expandedBounds.Width, compactBounds.Width, p)),
             (int)Math.Round(GlassMotion.Lerp(expandedBounds.Height, compactBounds.Height, p)));
-        var inset = ClientHandlePlacement.Gutter * (1 - p);
+        var inset = EntryLayout.Gutter * (1 - p);
         TintLayer.Margin = ShellRim.Margin = EdgeHighlightLayer.Margin = new Thickness(inset, 0, inset, 0);
         ExpandedContent.Opacity = compactContentOpacity;
         ExpandedContent.Visibility = compactContentOpacity > .001 ? Visibility.Visible : Visibility.Collapsed;
@@ -168,14 +171,16 @@ public sealed partial class MainWindow
         ExpandedContent.Width = double.NaN; ExpandedContent.Height = double.NaN;
         ExpandedContent.HorizontalAlignment = HorizontalAlignment.Stretch; ExpandedContent.VerticalAlignment = VerticalAlignment.Stretch;
         CollapsedWidget.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
+        ShellPath.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        TintLayer.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         ShellRim.Visibility = EdgeHighlightLayer.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         UpdateModeChrome();
         if (!collapsed)
         {
             NativeWindow.Topmost(hwnd, settings.AlwaysOnTop); LayoutClientHandle();
             var scale = NativeWindow.GetDpiForWindow(hwnd) / 96d;
-            settings.X = AppWindow.Position.X + (int)Math.Round(ClientHandlePlacement.Gutter * scale); settings.Y = AppWindow.Position.Y;
-            settings.Width = (int)Math.Round(AppWindow.Size.Width / scale - 2 * ClientHandlePlacement.Gutter); settings.Height = (int)Math.Round(AppWindow.Size.Height / scale);
+            settings.X = AppWindow.Position.X + (int)Math.Round(EntryLayout.Gutter * scale); settings.Y = AppWindow.Position.Y;
+            settings.Width = (int)Math.Round(AppWindow.Size.Width / scale - 2 * EntryLayout.Gutter); settings.Height = (int)Math.Round(AppWindow.Size.Height / scale);
             ScheduleSave();
         }
         SyncWindowGeometry();

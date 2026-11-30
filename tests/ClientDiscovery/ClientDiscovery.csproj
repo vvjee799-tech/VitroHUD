@@ -3,6 +3,7 @@
   <ItemGroup><Compile Remove="FixtureClient/**/*.cs" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/Shared/ClientDiscovery.cs" Link="ClientDiscovery.cs" />
+    <Compile Include="../../src/Shared/ClientActivation.cs" Link="ClientActivation.cs" />
     <Compile Include="../../src/Shared/ClientPageIdentity.cs" Link="ClientPageIdentity.cs" />
     <Compile Include="../../src/Shared/AppPaths.cs" Link="AppPaths.cs" />
     <Compile Include="../../src/Shared/Contracts.cs" Link="Contracts.cs" />

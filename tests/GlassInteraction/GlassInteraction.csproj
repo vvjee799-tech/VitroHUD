@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-  <ItemGroup><Compile Include="../../src/VitroHUD.Desktop/GlassInteraction.cs" Link="GlassInteraction.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/VitroHUD.Desktop/GlassInteraction.cs" Link="GlassInteraction.cs" />
+    <Compile Include="../../src/VitroHUD.Desktop/EntryGeometry.cs" Link="EntryGeometry.cs" />
+  </ItemGroup>
 </Project>

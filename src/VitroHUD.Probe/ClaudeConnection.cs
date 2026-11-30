@@ -143,12 +143,13 @@ internal sealed partial class ClaudeConnection
     {
         Provider = "Claude", SourceKey = SourceKey, WindowHandle = configuration.Window, Status = "connected", BackgroundConnected = true,
         Detail = "已连接原会话 · 本机后台连接", Title = String(data, "title"), Model = String(data, "model") + " " + String(data, "effort"),
+        ModelId = String(data, "model"), Effort = String(data, "effort"),
         Draft = String(data, "draft"), IsGenerating = Bool(data, "busy"), Partial = Bool(data, "partial"), ClientMinimized = IsIconic((nint)configuration.Window),
         Messages = ExtractMessages(data), Capabilities = new(true, Bool(data, "canSend"), false, Bool(data, "canModel"))
     };
     internal BridgeReply Handle(BridgeRequest request)
     {
-        if (request.SourceKey != SourceKey) return new(false, Error: "原会话连接已变化，操作已取消。");
+        if (request.SourceKey != SourceKey) return new(false, Error: "原会话连接已变化，操作已取消。", Code: nameof(ResultCode.SourceChanged));
         if (request.Op is not ("send" or "model-menu" or "choose-model")) return new(false, Error: "当前操作不可用。");
         if (request.Text.Length > 60000 || request.Value.Length > 500 || request.MenuPath?.Count > 3) return new(false, Error: "请求超出支持范围。");
         try
@@ -157,7 +158,7 @@ internal sealed partial class ClaudeConnection
             var choices = Array(reply, "choices").Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).Distinct().ToList();
             return new(Bool(reply, "ok"), reply.TryGetProperty("data", out var data) ? Snapshot(data) : null, Error(reply), choices.Count > 0 ? choices : null);
         }
-        catch { return new(false, Error: request.Op == "send" ? "提交结果待确认，请检查原客户端。不会自动重发，侧栏草稿已保留。" : "后台连接未响应，请重新连接原会话。"); }
+        catch { return new(false, Error: request.Op == "send" ? "提交结果待确认，请检查原客户端。不会自动重发，侧栏草稿已保留。" : "后台连接未响应，请重新连接原会话。", Code: (request.Op == "send" ? ResultCode.SubmissionUnknown : ResultCode.ClientUnavailable).ToString()); }
     }
     internal static List<MessageBlock> ExtractMessages(JsonElement data)
     {

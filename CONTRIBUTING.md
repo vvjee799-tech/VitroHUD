@@ -9,10 +9,16 @@
 在仓库根目录运行：
 
 ```powershell
-.\build.ps1 -Dotnet (Get-Command dotnet).Source
+.\build.ps1
 ```
 
-脚本生成 `artifacts/VitroHUD/` 下的 Windows x64 自包含程序，检查 XAML 和图标资源，并运行 `VitroHUD.Probe.exe --self-test`。开发与 CI 无需使用 `-Install`；手动启动应用前先完成下面的离线逻辑测试。
+如果系统 `PATH` 中未包含 `.NET 10` SDK，可使用 `-Dotnet` 手动指定路径：
+
+```powershell
+.\build.ps1 -Dotnet "C:\Program Files\dotnet\dotnet.exe"
+```
+
+脚本会先清空并重新生成 `artifacts/VitroHUD/` 下的 Windows x64 自包含程序，检查 XAML 和图标资源，并运行 `VitroHUD.Probe.exe --self-test`。开发与 CI 无需使用 `-Install`；手动启动应用前先完成下面的离线逻辑测试。
 
 ## 自动检查
 
@@ -20,14 +26,13 @@
 
 ```powershell
 dotnet run --project tests/GlassInteraction/GlassInteraction.csproj --configuration Release
-dotnet run --project tests/ProviderTabs/ProviderTabs.csproj --configuration Release
 dotnet run --project tests/ClientDiscovery/ClientDiscovery.csproj --configuration Release
 dotnet run --project tests/Diagnostics/Diagnostics.csproj --configuration Release
 node --test tests/claude-bridge.test.mjs
 node tests/run-page-fixtures.mjs
 ```
 
-PowerShell 中每条命令都应以退出码 `0` 结束。ProviderTabs 保留了旧标签交互逻辑的回归检查，不能据此断言当前界面仍使用顶部标签栏。构建自检还使用临时目录和本机回环监听器检查配置迁移、协议与端口归属，不向真实会话发送消息。
+PowerShell 中每条命令都应以退出码 `0` 结束。构建自检还使用临时目录和本机回环监听器检查配置迁移、模型额度解析、协议与端口归属，不向真实会话发送消息。
 
 [Windows CI](.github/workflows/ci.yml) 在 push 和 Pull Request 时运行这些检查及发布脚本。成功后保留七天构建产物，供检查该次提交；CI 通过不代表所有客户端、账号或后台操作均兼容。
 
@@ -41,7 +46,7 @@ PowerShell 中每条命令都应以退出码 `0` 结束。ProviderTabs 保留了
 - UI Automation 保持独立进程隔离和请求时限；将客户端内容与外部输入视为不可信数据。
 - 不用模型 API 或伪造内容替代真实客户端连接。模拟数据仅用于测试，并应清楚标明。
 - 不提交真实会话正文、截图中的私人内容、凭据、令牌、本地连接文件、诊断转储或个人机器路径。复现材料应使用脱敏信息和人工构造的数据；生成的构建与验收文件不进入源码提交。
-- 兼容性结论只覆盖实际测试过的版本和模式；尚未验证、上游失败或部分可用的能力应如实记录，保留测试版边界。
+- 兼容性结论只覆盖实际测试过的版本和模式；尚未验证、只读受限、上游失败或部分可用的能力应如实记录。
 
 ## 提交 Pull Request
 

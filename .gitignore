@@ -27,6 +27,7 @@ settings.local.json
 
 # Internal investigation notes and original design inputs stay on this machine
 /planning/
+/preview/
 /design-qa-liquid.md
 /第一版图标.png
 

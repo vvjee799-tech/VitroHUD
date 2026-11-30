@@ -5,7 +5,7 @@ namespace VitroHUD.Desktop;
 
 public sealed class WindowDragSurface : Grid
 {
-    private bool pointerInside, dragging;
+    private bool pointerInside, dragging, pureMode;
     public WindowDragSurface()
     {
         // Match the window's default cursor so moving/re-hit-testing cannot
@@ -16,5 +16,6 @@ public sealed class WindowDragSurface : Grid
     }
 
     internal void SetDragging(bool value) { dragging = value; UpdateFeedback(); }
-    private void UpdateFeedback() => Opacity = dragging || pointerInside ? 1 : .6;
+    internal void SetPureMode(bool value) { pureMode = value; UpdateFeedback(); }
+    private void UpdateFeedback() => Opacity = dragging || pointerInside ? (pureMode ? .85 : 1) : (pureMode ? .14 : .6);
 }

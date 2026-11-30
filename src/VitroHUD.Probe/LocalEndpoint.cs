@@ -13,25 +13,35 @@ internal static class LocalEndpoint
     {
         var result = new List<int>();
         if (processId <= 0) return result;
+        const uint ErrorInsufficientBuffer = 122;
         var size = 0;
-        GetExtendedTcpTable(0, ref size, false, 2, 3, 0); // IPv4, TCP_TABLE_OWNER_PID_LISTENER
-        if (size < 4 || size > 4_000_000) return result;
-        var table = Marshal.AllocHGlobal(size);
-        try
+        var status = GetExtendedTcpTable(0, ref size, false, 2, 3, 0); // IPv4, TCP_TABLE_OWNER_PID_LISTENER
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            if (GetExtendedTcpTable(table, ref size, false, 2, 3, 0) != 0) return result;
-            var count = Marshal.ReadInt32(table);
-            if (count < 0 || count > (size - 4) / 24) return result;
-            for (var i = 0; i < count; i++)
+            if (status != 0 && status != ErrorInsufficientBuffer) return result;
+            if (size < 4 || size > 4_000_000) return result;
+            var capacity = Math.Min(4_000_000, size + 24 * 16);
+            var table = Marshal.AllocHGlobal(capacity);
+            try
             {
-                var row = table + 4 + i * 24;
-                var encoded = Marshal.ReadInt32(row, 8);
-                var rowPort = ((encoded & 255) << 8) | ((encoded >> 8) & 255);
-                if (rowPort >= 1024 && Marshal.ReadInt32(row, 20) == processId
-                    && Marshal.ReadInt32(row, 4) == 0x0100007f) result.Add(rowPort);
+                size = capacity;
+                status = GetExtendedTcpTable(table, ref size, false, 2, 3, 0);
+                if (status == ErrorInsufficientBuffer) continue;
+                if (status != 0) return result;
+                var count = Marshal.ReadInt32(table);
+                if (count < 0 || count > (size - 4) / 24) return result;
+                for (var i = 0; i < count; i++)
+                {
+                    var row = table + 4 + i * 24;
+                    var encoded = Marshal.ReadInt32(row, 8);
+                    var rowPort = ((encoded & 255) << 8) | ((encoded >> 8) & 255);
+                    if (rowPort >= 1024 && Marshal.ReadInt32(row, 20) == processId
+                        && Marshal.ReadInt32(row, 4) == 0x0100007f) result.Add(rowPort);
+                }
+                return result;
             }
-            return result;
+            finally { Marshal.FreeHGlobal(table); }
         }
-        finally { Marshal.FreeHGlobal(table); }
+        return result;
     }
 }

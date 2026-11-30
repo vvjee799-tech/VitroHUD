@@ -52,7 +52,8 @@ internal sealed class BackdropHost : IDisposable
     private readonly NativeWindow.RoundedRegion roundedRegion = new();
     private readonly Compositor compositor;
     private nint hwnd;
-    private readonly WindowProc procedure = DefWindowProc;
+    private static readonly WindowProc Procedure = DefWindowProc;
+    private static readonly Lazy<string> WindowClassName = new(RegisterBackdropClass);
     private DesktopWindowTarget? target;
     private SpriteVisual? visual;
     private CompositionEffectBrush? brush;
@@ -67,19 +68,22 @@ internal sealed class BackdropHost : IDisposable
     private SystemBackdropConfiguration? configuration;
     private double frosting = 45;
     private int appliedAlpha = -1;
-    internal double ContourInset { get; set; } = ClientHandlePlacement.Gutter;
+    internal double ContourInset { get; set; } = EntryLayout.Gutter;
     internal double ContourRadius { get; set; } = NativeWindow.CornerRadius;
-    internal IReadOnlyList<GlassPoint>? ContourPoints { get; set; }
+    internal IReadOnlyList<IReadOnlyList<GlassPoint>>? ContourPoints { get; set; }
     internal bool ContourIncludesBody { get; set; } = true;
+    private static string RegisterBackdropClass()
+    {
+        var className = "VitroHUD.Backdrop." + Environment.ProcessId;
+        var wc = new WindowClass { Size = (uint)Marshal.SizeOf<WindowClass>(), Procedure = Marshal.GetFunctionPointerForDelegate(Procedure), Instance = GetModuleHandle(null), ClassName = className };
+        if (RegisterClassEx(ref wc) == 0) throw new InvalidOperationException("无法注册背景合成窗口");
+        return className;
+    }
     public BackdropHost(Compositor compositor, nint owner)
     {
         this.owner = owner;
         this.compositor = compositor;
-        var instance = GetModuleHandle(null);
-        var className = "VitroHUD.Backdrop." + Environment.ProcessId;
-        var wc = new WindowClass { Size = (uint)Marshal.SizeOf<WindowClass>(), Procedure = Marshal.GetFunctionPointerForDelegate(procedure), Instance = instance, ClassName = className };
-        if (RegisterClassEx(ref wc) == 0) throw new InvalidOperationException("无法注册背景合成窗口");
-        hwnd = CreateWindowEx(0x080800A0, className, "", 0x80000000, 0, 0, 10, 10, 0, 0, instance, 0);
+        hwnd = CreateWindowEx(0x080800A0, WindowClassName.Value, "", 0x80000000, 0, 0, 10, 10, 0, 0, GetModuleHandle(null), 0);
         if (hwnd == 0) throw new InvalidOperationException("无法建立背景合成窗口");
         try
         {
@@ -178,7 +182,7 @@ internal sealed class BackdropHost : IDisposable
     {
         var lowRange = Math.Clamp(frosting / 12, 0, 1);
         var mix = lowRange * lowRange * (3 - 2 * lowRange);
-        return ((float)(frosting * 2 * mix), (float)mix);
+        return ((float)(frosting * .48 * mix), (float)mix);
     }
     private void ApplyHostOpacity()
     {

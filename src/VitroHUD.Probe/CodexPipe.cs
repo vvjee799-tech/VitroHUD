@@ -23,6 +23,8 @@ internal sealed class CodexPipe : IDisposable
     private readonly long processStart;
     private readonly nint window;
     private readonly string conversation;
+    private readonly CodexQuotaReader quotaReader;
+    private readonly Task? readLoop;
     private string client = "initializing-client", owner = "";
     private JsonElement state;
     private long generation;
@@ -39,6 +41,7 @@ internal sealed class CodexPipe : IDisposable
     {
         if (!Guid.TryParseExact(conversationId, "D", out var id)) throw new InvalidOperationException("请使用现有 Codex 会话的链接或 ID。");
         conversation = id.ToString();
+        quotaReader = new(conversation);
         try
         {
             pipe.Connect(1200);
@@ -49,7 +52,7 @@ internal sealed class CodexPipe : IDisposable
             if (!ClientDiscovery.IsExecutable("ChatGPT", path)) throw new IOException();
             processId = process.Id; processStart = process.StartTime.ToUniversalTime().Ticks; window = process.MainWindowHandle;
             if (window == 0) throw new IOException();
-            _ = Task.Run(ReadLoop);
+            readLoop = Task.Run(ReadLoop);
             var initialized = Request("initialize", 0, new { clientType = "agentglass" });
             client = String(initialized.GetProperty("result"), "clientId");
             if (client.Length == 0) throw new IOException();
@@ -160,7 +163,7 @@ internal sealed class CodexPipe : IDisposable
         {
             unavailable = true;
             foreach (var request in pending.Values) request.TrySetException(new IOException());
-            changed.Set();
+            try { changed.Set(); } catch (ObjectDisposedException) { }
         }
     }
     private void Follow(bool following) => Write(new { type = "broadcast", method = "thread-stream-following-changed", sourceClientId = client, targetClientIds = new[] { owner }, version = 1, @params = new { hostId = "local", conversationId = conversation, following } });
@@ -178,17 +181,18 @@ internal sealed class CodexPipe : IDisposable
         }
         throw new IOException();
     }
-    internal SourceSnapshot Read()
+    internal SourceSnapshot Read(bool overview = false)
     {
         var current = Refresh();
-        var messages = ExtractMessages(current);
+        var messages = overview ? [] : ExtractMessages(current);
         var active = Active(current);
         var operable = !active && NoRequests(current) && String(current, "resumeState") == "resumed";
         var model = String(current, "latestModel"); var effort = String(current, "latestReasoningEffort");
         return new()
         {
-            Provider = "ChatGPT", SourceKey = SourceKey, WindowHandle = window, Status = "connected", Title = String(current, "title"),
+            Provider = "ChatGPT", SourceKey = SourceKey, WindowHandle = window, Status = "connected", Title = overview ? "" : String(current, "title"),
             Detail = "已连接选定的原会话 · 本机后台连接", Model = model + (effort.Length > 0 ? " " + effort : ""),
+            ModelId = model, Effort = effort, Quota = String(current, "modelProvider") == "openai" ? quotaReader.Read(model, DateTimeOffset.UtcNow) : null,
             BackgroundConnected = true, ClientMinimized = IsIconic(window), IsGenerating = active, Partial = true,
             Messages = messages, Capabilities = new(true, operable, false, operable && Catalog().Count > 0 && String(current, "modelProvider") == "openai")
         };
@@ -197,9 +201,9 @@ internal sealed class CodexPipe : IDisposable
     private static bool NoRequests(JsonElement current) => current.TryGetProperty("requests", out var requests) && requests.ValueKind == JsonValueKind.Array && requests.GetArrayLength() == 0;
     internal BridgeReply Handle(BridgeRequest request)
     {
-        if (request.SourceKey != SourceKey) return new(false, Error: "原会话连接已变化，操作已取消。");
+        if (request.SourceKey != SourceKey) return new(false, Error: "原会话连接已变化，操作已取消。", Code: nameof(ResultCode.SourceChanged));
         var current = Refresh();
-        if (String(current, "resumeState") != "resumed" || Active(current) || !NoRequests(current)) return new(false, Error: "原会话正在处理消息或等待操作，请先在原客户端处理。");
+        if (String(current, "resumeState") != "resumed" || Active(current) || !NoRequests(current)) return new(false, Error: "原会话正在处理消息或等待操作，请先在原客户端处理。", Code: nameof(ResultCode.Rejected));
         if (request.Op == "model-menu") return new(true, Choices: ["模型 ▸", "推理强度 ▸"]);
         if (request.Op == "choose-model") return ChooseModel(current, request);
         if (request.Op != "send" || string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 60000) return new(false, Error: "当前操作不可用。");
@@ -219,8 +223,8 @@ internal sealed class CodexPipe : IDisposable
                 Thread.Sleep(180);
             }
         }
-        catch when (attempted) { return new(false, Error: "提交结果待确认，请检查原客户端。不会自动重发，侧栏草稿已保留。"); }
-        return new(false, Error: "尚未核对到提交回执，请检查原客户端。不会自动重发，侧栏草稿已保留。");
+        catch when (attempted) { return new(false, Error: "提交结果待确认，请检查原客户端。不会自动重发，侧栏草稿已保留。", Code: nameof(ResultCode.SubmissionUnknown)); }
+        return new(false, Error: "尚未核对到提交回执，请检查原客户端。不会自动重发，侧栏草稿已保留。", Code: nameof(ResultCode.SubmissionUnknown));
     }
 
     private sealed record ModelOption(string Id, string Name, List<string> Efforts);
@@ -306,6 +310,16 @@ internal sealed class CodexPipe : IDisposable
     {
         if (disposed) return;
         try { if (owner.Length > 0 && !unavailable && pipe.IsConnected) Follow(false); } catch { }
-        disposed = true; unavailable = true; lifetime.Cancel(); pipe.Dispose(); changed.Set();
+        disposed = true; unavailable = true; lifetime.Cancel(); pipe.Dispose();
+        try { changed.Set(); } catch (ObjectDisposedException) { }
+        void ReleaseHandles() { changed.Dispose(); writeGate.Dispose(); lifetime.Dispose(); }
+        if (readLoop == null || readLoop.IsCompleted) ReleaseHandles();
+        else
+        {
+            var finished = false;
+            try { finished = readLoop.Wait(200); } catch { finished = true; }
+            if (finished) ReleaseHandles();
+            else _ = readLoop.ContinueWith(_ => ReleaseHandles(), TaskScheduler.Default);
+        }
     }
 }

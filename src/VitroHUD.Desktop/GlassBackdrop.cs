@@ -18,9 +18,10 @@ internal sealed class GlassBackdrop : SystemBackdrop
     public bool CustomEffects { get; private set; }
     public string Mode { get; private set; } = "正在初始化玻璃";
     private double frost = 45, transparency = 70;
-    private double contourInset = ClientHandlePlacement.Gutter, contourRadius = NativeWindow.CornerRadius;
-    private IReadOnlyList<GlassPoint>? contourPoints;
+    private double contourInset = EntryLayout.Gutter, contourRadius = NativeWindow.CornerRadius;
+    private IReadOnlyList<IReadOnlyList<GlassPoint>>? contourPoints;
     private bool contourIncludesBody = true;
+    private bool suspended;
     [StructLayout(LayoutKind.Sequential)] private struct QueueOptions { public int Size, ThreadType, ApartmentType; }
     [DllImport("CoreMessaging.dll")] private static extern int CreateDispatcherQueueController(QueueOptions options, out nint controller);
     public void Attach(nint owner) => hwnd = owner;
@@ -55,18 +56,19 @@ internal sealed class GlassBackdrop : SystemBackdrop
         }
         base.OnTargetConnected(connectedTarget, xamlRoot);
     }
-    public void Sync() => host?.Sync();
-    public void SetContour(double inset, double radius, IReadOnlyList<GlassPoint>? points, bool includeBody = true)
+    public void Sync() { if (!suspended) host?.Sync(); }
+    public void Resume() { suspended = false; Sync(); }
+    public void SetContour(double inset, double radius, IReadOnlyList<IReadOnlyList<GlassPoint>>? points, bool includeBody = true)
     {
         contourInset = inset; contourRadius = radius; contourPoints = points; contourIncludesBody = includeBody;
         if (host == null) return;
         host.ContourInset = inset; host.ContourRadius = radius; host.ContourPoints = points; host.ContourIncludesBody = includeBody;
     }
-    public void Hide() => host?.Hide();
+    public void Hide() { suspended = true; host?.Hide(); }
     public void Apply(double clarity, double frosting)
     {
         transparency = Math.Clamp(clarity, 0, 100); frost = Math.Clamp(frosting, 0, 100); host?.Apply(frost);
-        // The white tint is drawn once by TintLayer; keep the system fallback neutral.
+        // The application paints the tint over this neutral background.
         if (fallback != null) { fallback.TintColor = Color.FromArgb(255, 255, 255, 255); fallback.TintOpacity = 0; fallback.LuminosityOpacity = 0; }
     }
     protected override void OnDefaultSystemBackdropConfigurationChanged(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)

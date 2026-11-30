@@ -4,77 +4,101 @@
       <SolidColorBrush x:Key="MainTextBrush" Color="#FFF5F5F0"/>
       <SolidColorBrush x:Key="SecondaryTextBrush" Color="#BEC9D2CD"/>
       <SolidColorBrush x:Key="AccentTextBrush" Color="#FFC4DCB7"/>
+      <SolidColorBrush x:Key="WarningTextBrush" Color="#FFFBBF24"/>
       <SolidColorBrush x:Key="InlineCodeBrush" Color="#FFD5E7CD"/>
       <SolidColorBrush x:Key="CodeSurfaceBrush" Color="#2D151E19"/>
+      <SolidColorBrush x:Key="CodeHeaderBrush" Color="#12FFFFFF"/>
       <SolidColorBrush x:Key="PanelStrokeBrush" Color="#73FFFFFF"/>
+      <SolidColorBrush x:Key="DividerBrush" Color="#32FFFFFF"/>
+      <SolidColorBrush x:Key="ComposerSurfaceBrush" Color="#15FFFFFF"/>
+      <SolidColorBrush x:Key="ShellRimBrush" Color="#26FFFFFF"/>
+      <SolidColorBrush x:Key="UserBubbleBrush" Color="#20C4DCB7"/>
+      <SolidColorBrush x:Key="UserBubbleStrokeBrush" Color="#38C4DCB7"/>
       <SolidColorBrush x:Key="TableRuleBrush" Color="#2DFFFFFF"/>
+      <SolidColorBrush x:Key="TableHeaderBrush" Color="#16FFFFFF"/>
       <SolidColorBrush x:Key="FloatingSurfaceBrush" Color="#50252C2F"/>
-      <Style TargetType="TextBlock"><Setter Property="FontFamily" Value="Microsoft YaHei UI"/><Setter Property="Foreground" Value="{StaticResource MainTextBrush}"/></Style>
+      <SolidColorBrush x:Key="SelectedItemBrush" Color="#24FFFFFF"/>
+      <SolidColorBrush x:Key="SendButtonBrush" Color="#FFC4DCB7"/>
+      <SolidColorBrush x:Key="SendButtonForegroundBrush" Color="#FF253028"/>
+      <Style TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe UI Variable Text"/><Setter Property="Foreground" Value="{StaticResource MainTextBrush}"/></Style>
+      <SolidColorBrush x:Key="SettingsInkBrush" Color="#FF27382B"/>
+      <SolidColorBrush x:Key="SettingsSoftBrush" Color="#FF546457"/>
       <SolidColorBrush x:Key="SageBrush" Color="#C4DCB7"/>
-      <SolidColorBrush x:Key="SliderTrackValueFill" Color="#C4DCB7"/>
-      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#D1E5C8"/>
-      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#B4CDA8"/>
-      <SolidColorBrush x:Key="SliderThumbBackground" Color="#F7FAF4"/>
       <Style x:Key="QuietButton" TargetType="Button"><Setter Property="Background" Value="#01000000"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{StaticResource MainTextBrush}"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="9,7"/></Style>
-      <Style x:Key="ProviderButton" TargetType="Button" BasedOn="{StaticResource QuietButton}"><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="8,12"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/></Style>
     </Grid.Resources>
             <Grid.ContextFlyout><Flyout Placement="LeftEdgeAlignedBottom" ShouldConstrainToRootBounds="False">
-              <Flyout.SystemBackdrop><DesktopAcrylicBackdrop/></Flyout.SystemBackdrop>
-              <Flyout.FlyoutPresenterStyle><Style TargetType="FlyoutPresenter"><Setter Property="Background" Value="{StaticResource FloatingSurfaceBrush}"/><Setter Property="BorderBrush" Value="{StaticResource PanelStrokeBrush}"/><Setter Property="CornerRadius" Value="16"/><Setter Property="Padding" Value="20"/></Style></Flyout.FlyoutPresenterStyle>
-              <ScrollViewer FontSize="16" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Width="310" Spacing="11">
-              <TextBlock Text="玻璃外观" FontSize="22" FontWeight="SemiBold"/>
-              <Grid><TextBlock Text="会话文字大小"/><TextBlock x:Name="TextSizeValue" Text="20 px" HorizontalAlignment="Right"/></Grid>
-              <Slider x:Name="TextSizeSlider" Minimum="12" Maximum="28" Value="20" StepFrequency="1" ValueChanged="TextSize_Changed" AutomationProperties.Name="会话文字大小" AutomationProperties.HelpText="实时调整会话正文、代码、思考内容和输入框的文字大小，并自动保存"/>
+              <Flyout.FlyoutPresenterStyle><Style TargetType="FlyoutPresenter"><Setter Property="Background" Value="#FFF6F8F1"/><Setter Property="BorderBrush" Value="#FFAEBDAB"/><Setter Property="CornerRadius" Value="16"/><Setter Property="Padding" Value="20"/></Style></Flyout.FlyoutPresenterStyle>
+              <ScrollViewer RequestedTheme="Light" FontSize="14" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Width="310" Spacing="10"><StackPanel.Resources><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource SettingsInkBrush}"/><Setter Property="FontFamily" Value="Segoe UI Variable Text"/></Style></StackPanel.Resources>
+              <TextBlock Text="连接与玻璃外观" FontSize="16" FontWeight="SemiBold"/>
+              <Border Background="{StaticResource ComposerSurfaceBrush}" BorderBrush="{StaticResource DividerBrush}" BorderThickness="1" CornerRadius="12" Padding="12">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="后台会话连接" FontSize="14" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="FlyoutConnectionSummary" Text="正在寻找客户端…" FontSize="12" Foreground="{StaticResource SettingsSoftBrush}" TextWrapping="Wrap"/>
+                  <Button Content="连接后台会话…" HorizontalAlignment="Stretch" Click="BackgroundConnection_Click"/>
+                </StackPanel>
+              </Border>
+              <Grid><TextBlock Text="会话文字大小"/><TextBlock x:Name="TextSizeValue" Text="17 px" HorizontalAlignment="Right"/></Grid>
+              <Slider x:Name="TextSizeSlider" Minimum="12" Maximum="28" Value="17" StepFrequency="1" ValueChanged="TextSize_Changed" AutomationProperties.Name="会话文字大小" AutomationProperties.HelpText="实时调整会话正文、代码、思考内容和输入框的文字大小，并自动保存"/>
               <Grid><TextBlock Text="通透度"/><TextBlock x:Name="TransparencyValue" Text="70%" HorizontalAlignment="Right"/></Grid>
               <Slider x:Name="TransparencySlider" Minimum="0" Maximum="100" Value="70" ValueChanged="Appearance_Changed" AutomationProperties.Name="通透度"/>
-              <Grid><TextBlock Text="纯白底板" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/><TextBlock Text="更透" HorizontalAlignment="Right" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/></Grid>
+              <Grid><TextBlock Text="更实" Foreground="{StaticResource SettingsSoftBrush}" FontSize="11"/><TextBlock Text="更透" HorizontalAlignment="Right" Foreground="{StaticResource SettingsSoftBrush}" FontSize="11"/></Grid>
               <Grid><TextBlock Text="磨砂度"/><TextBlock x:Name="FrostingValue" Text="45%" HorizontalAlignment="Right"/></Grid>
               <Slider x:Name="FrostingSlider" Minimum="0" Maximum="100" Value="45" ValueChanged="Appearance_Changed" AutomationProperties.Name="磨砂度"/>
-              <TextBlock x:Name="GlassStatus" Text="原生玻璃 · 实时预览" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+              <TextBlock x:Name="GlassStatus" Text="原生玻璃 · 实时预览" FontSize="11" Foreground="{StaticResource SettingsSoftBrush}" TextWrapping="Wrap"/>
               <Grid><TextBlock Text="边缘高光"/><TextBlock x:Name="EdgeHighlightValue" Text="60%" HorizontalAlignment="Right"/></Grid>
               <Slider x:Name="EdgeHighlightSlider" Minimum="0" Maximum="100" Value="60" StepFrequency="1" SmallChange="1" LargeChange="10" ValueChanged="Appearance_Changed" AutomationProperties.Name="边缘高光" AutomationProperties.HelpText="调节玻璃外沿的高光强度，0% 关闭"/>
-              <Grid><TextBlock Text="关闭" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/><TextBlock Text="明亮" HorizontalAlignment="Right" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/></Grid>
-              <Grid><TextBlock Text="四角圆角"/><TextBlock x:Name="CornerRadiusValue" Text="11 px" HorizontalAlignment="Right"/></Grid>
-              <Slider x:Name="CornerRadiusSlider" Minimum="0" Maximum="80" Value="11" StepFrequency="1" SmallChange="1" LargeChange="5" ValueChanged="Appearance_Changed" AutomationProperties.Name="四角圆角" AutomationProperties.HelpText="同步调节主面板四个角的圆角半径，单位为逻辑像素，0 为直角；实时生效并自动保存"/>
-              <Grid><TextBlock Text="直角" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/><TextBlock Text="更圆" HorizontalAlignment="Right" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/></Grid>
-              <Expander Header="窗口与连接" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="12">
+              <Grid><TextBlock Text="关闭" Foreground="{StaticResource SettingsSoftBrush}" FontSize="11"/><TextBlock Text="明亮" HorizontalAlignment="Right" Foreground="{StaticResource SettingsSoftBrush}" FontSize="11"/></Grid>
+              <Grid><TextBlock Text="四角圆角"/><TextBlock x:Name="CornerRadiusValue" Text="22 px" HorizontalAlignment="Right"/></Grid>
+              <Slider x:Name="CornerRadiusSlider" Minimum="0" Maximum="80" Value="22" StepFrequency="1" SmallChange="1" LargeChange="5" ValueChanged="Appearance_Changed" AutomationProperties.Name="四角圆角" AutomationProperties.HelpText="同步调节主面板四个角的圆角半径，单位为逻辑像素，0 为直角；实时生效并自动保存"/>
+              <Grid><TextBlock Text="直角" Foreground="{StaticResource SettingsSoftBrush}" FontSize="11"/><TextBlock Text="更圆" HorizontalAlignment="Right" Foreground="{StaticResource SettingsSoftBrush}" FontSize="11"/></Grid>
+              <Expander Header="窗口与诊断" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="12">
               <ToggleSwitch x:Name="TopmostSwitch" Header="窗口置顶" Toggled="Topmost_Toggled"/>
               <ToggleSwitch x:Name="ForegroundInputSwitch" Header="发送时激活原客户端" Toggled="ForegroundInput_Toggled"/>
-               <Button Content="连接后台会话…" HorizontalAlignment="Stretch" Click="BackgroundConnection_Click"/>
-              <TextBlock Text="后台输入不被客户端接受时，可短暂切换到原输入框后返回。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+              <TextBlock Text="后台输入不被客户端接受时，可短暂切换到原输入框后返回。" FontSize="11" Foreground="{StaticResource SettingsSoftBrush}" TextWrapping="Wrap"/>
               <Button Content="进入鼠标穿透模式" HorizontalAlignment="Stretch" Click="ClickThrough_Click"/>
-              <TextBlock x:Name="HotkeyHelp" Text="Ctrl+Alt+G 唤出并恢复交互" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"/>
-              <Button Content="连接状态与诊断" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Click="Diagnostics_Click"/>
-              <Button Content="运行日志…" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Click="RuntimeLog_Click"/>
-              <Button Content="退出 VitroHUD" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Click="Exit_Click"/>
+              <TextBlock x:Name="HotkeyHelp" Text="Ctrl+Alt+G 唤出并恢复交互" FontSize="11" Foreground="{StaticResource SettingsSoftBrush}"/>
+              <Button Content="进入纯净模式" HorizontalAlignment="Stretch" Click="PureMode_Click" ToolTipService.ToolTip="双击窗口右上角空白处可退出纯净模式"/>
+              <Button Content="连接状态与诊断" Foreground="{StaticResource SettingsInkBrush}" HorizontalAlignment="Stretch" Click="Diagnostics_Click"/>
+              <Button Content="运行日志…" Foreground="{StaticResource SettingsInkBrush}" HorizontalAlignment="Stretch" Click="RuntimeLog_Click"/>
+              <Button Content="退出 VitroHUD" Foreground="{StaticResource SettingsInkBrush}" HorizontalAlignment="Stretch" Click="Exit_Click"/>
               </StackPanel></Expander>
-              <Grid><TextBlock Text="自动保存" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/><Button Content="恢复默认" HorizontalAlignment="Right" Style="{StaticResource QuietButton}" Click="Reset_Click"/></Grid>
+              <Grid><TextBlock Text="自动保存" FontSize="11" Foreground="{StaticResource SettingsSoftBrush}" VerticalAlignment="Center"/><Button Content="恢复默认" HorizontalAlignment="Right" Foreground="{StaticResource SettingsInkBrush}" Click="Reset_Click"/></Grid>
             </StackPanel></ScrollViewer></Flyout></Grid.ContextFlyout>
-    <Border x:Name="TintLayer" Margin="32,0" Background="#4DFFFFFF" CornerRadius="11" IsHitTestVisible="False"/>
-    <Border x:Name="ShellRim" Visibility="Collapsed" Margin="32,0" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="11" IsHitTestVisible="False"/>
-    <Grid x:Name="ExpandedContent" Padding="52,30,52,17" RowSpacing="0">
+    <Border x:Name="TintLayer" Visibility="Collapsed" CornerRadius="22" IsHitTestVisible="False"/>
+    <Canvas IsHitTestVisible="False"><Path x:Name="ShellPath" StrokeThickness="1.65" StrokeLineJoin="Round"/></Canvas>
+    <Border x:Name="ShellRim" Visibility="Collapsed" Margin="32,0" BorderBrush="{StaticResource ShellRimBrush}" BorderThickness="1" CornerRadius="11" IsHitTestVisible="False"/>
+    <Grid x:Name="ExpandedContent" Padding="0,0,0,15" RowSpacing="0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid x:Name="HeaderSection" Grid.Row="0" Padding="2,12,0,17" Background="Transparent" BorderBrush="#32FFFFFF" BorderThickness="0,0,0,1">
+      <Grid x:Name="HeaderSection" Grid.Row="0" Padding="2,12,0,17" Background="Transparent" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel Spacing="5"><TextBlock x:Name="ConversationTitle" Text="连接官方会话" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="SourceStatus" Text="正在寻找客户端…" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis"/></StackPanel>
+        <StackPanel Spacing="5">
+          <TextBlock x:Name="ConversationTitle" Text="连接官方会话" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Ellipse x:Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" Fill="#FF9AA8A0"/>
+            <TextBlock x:Name="SourceStatus" Text="正在寻找客户端…" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </StackPanel>
         <ToggleButton x:Name="PinButton" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="8" VerticalAlignment="Top" Click="Pin_Click" AutomationProperties.Name="固定当前会话" ToolTipService.ToolTip="固定当前投射会话"><SymbolIcon Symbol="Pin"/></ToggleButton>
       </Grid>
       <Grid Grid.Row="1">
-        <ScrollViewer x:Name="ConversationScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Padding="3,23,3,16" ViewChanged="ConversationScroll_ViewChanged"><StackPanel x:Name="MessagesPanel" Spacing="30"/></ScrollViewer>
-        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="295" Spacing="14" Margin="8">
-          <SymbolIcon Symbol="Message" Foreground="{StaticResource AccentTextBrush}" HorizontalAlignment="Center"/>
-          <TextBlock x:Name="EmptyTitle" Text="打开一段官方会话" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+        <ScrollViewer x:Name="ConversationScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Padding="3,18,3,16" ViewChanged="ConversationScroll_ViewChanged"><StackPanel x:Name="MessagesPanel" Spacing="22"/></ScrollViewer>
+        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="288" Spacing="10" Margin="8">
+          <Border Width="42" Height="42" HorizontalAlignment="Center" Background="{StaticResource ComposerSurfaceBrush}" BorderBrush="{StaticResource DividerBrush}" BorderThickness="1" CornerRadius="13">
+            <SymbolIcon Symbol="Message" Foreground="{StaticResource AccentTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock x:Name="EmptyTitle" Text="打开一段官方会话" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock x:Name="EmptyDetail" Text="在客户端中打开会话，内容会显示在这里。" FontSize="14" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" TextAlignment="Center"/>
           <Button Content="查看连接状态" HorizontalAlignment="Center" Style="{StaticResource QuietButton}" Click="Diagnostics_Click"/>
         </StackPanel>
         <Button x:Name="NewContentButton" Content="有新内容，回到底部" Style="{StaticResource QuietButton}" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,8" Click="ScrollToBottom_Click"/>
       </Grid>
-      <StackPanel Grid.Row="2" Spacing="10">
+      <StackPanel Grid.Row="2" Spacing="8">
+        <Border x:Name="ComposerDivider" Height="1" Background="{StaticResource DividerBrush}" Margin="0,0,0,2"/>
         <InfoBar x:Name="Notice" IsOpen="False" IsClosable="True" Severity="Informational"/>
         <TextBlock x:Name="SubmissionStatus" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource AccentTextBrush}" AutomationProperties.LiveSetting="Polite"/>
-        <Border x:Name="ComposerShell" CornerRadius="25" BorderBrush="{StaticResource PanelStrokeBrush}" BorderThickness="1" Background="#15FFFFFF" Padding="15,7,6,7">
-          <Grid x:Name="ComposerGrid" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="SendColumn" Width="38"/></Grid.ColumnDefinitions>
-            <TextBox x:Name="Composer" PlaceholderText="继续这段对话…" Background="Transparent" BorderThickness="0" Padding="0,7" FontSize="17" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="140" PreviewKeyDown="Composer_KeyDown" TextChanged="Composer_TextChanged">
+        <Border x:Name="ComposerShell" CornerRadius="17" BorderBrush="{StaticResource PanelStrokeBrush}" BorderThickness="1" Background="{StaticResource ComposerSurfaceBrush}" Padding="13,6,6,6">
+          <Grid x:Name="ComposerGrid" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="SendColumn" Width="35"/></Grid.ColumnDefinitions>
+            <TextBox x:Name="Composer" PlaceholderText="继续这段对话…" Background="Transparent" BorderThickness="0" Padding="0,6" FontFamily="Segoe UI Variable Text" FontSize="16" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="35" MaxHeight="105" PreviewKeyDown="Composer_KeyDown" TextChanged="Composer_TextChanged">
               <TextBox.Resources>
                 <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
                 <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
@@ -83,7 +107,7 @@
                 <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
               </TextBox.Resources>
             </TextBox>
-            <Button x:Name="SendButton" Grid.Column="1" Width="38" Height="38" CornerRadius="19" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Bottom" Background="{StaticResource SageBrush}" Foreground="#FF253028" BorderThickness="0" Click="Send_Click" ToolTipService.ToolTip="发送到原会话 · Enter 发送，Shift+Enter 换行">
+            <Button x:Name="SendButton" Grid.Column="1" Width="35" Height="35" CornerRadius="17.5" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Bottom" Background="{StaticResource SendButtonBrush}" Foreground="{StaticResource SendButtonForegroundBrush}" BorderThickness="0" Click="Send_Click" ToolTipService.ToolTip="发送到原会话 · Enter 发送，Shift+Enter 换行">
               <Grid Width="18" Height="18" IsHitTestVisible="False">
                 <Path x:Name="SendIcon" Width="18" Height="18" Stretch="Uniform" Fill="{Binding Foreground, ElementName=SendButton}" HorizontalAlignment="Center" VerticalAlignment="Center">
                   <Path.Data><PathGeometry><PathFigure StartPoint="10,2" IsClosed="True">
@@ -97,29 +121,25 @@
             </Button>
           </Grid>
         </Border>
-        <Grid x:Name="ComposerToolbar" ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="37"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Button x:Name="ModelButton" Grid.Column="0" Style="{StaticResource QuietButton}" BorderThickness="1" BorderBrush="{StaticResource PanelStrokeBrush}" CornerRadius="19" Padding="11,7" MinHeight="38" HorizontalAlignment="Left" HorizontalContentAlignment="Stretch" MaxWidth="250" Click="Model_Click"><Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="ModelText" Text="由客户端控制" FontSize="15" TextTrimming="CharacterEllipsis" MaxWidth="211"/><FontIcon Grid.Column="1" Glyph="&#xE70D;" FontSize="10" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/></Grid></Button>
-          <Button x:Name="AppearanceButton" Grid.Column="1" Style="{StaticResource QuietButton}" Padding="8" Click="Appearance_Click" AutomationProperties.Name="外观设置" ToolTipService.ToolTip="玻璃外观与窗口设置"><SymbolIcon Symbol="Setting"/>
-
-          </Button>
-          <Button Grid.Column="2" Content="Esc 收起" Style="{StaticResource QuietButton}" FontSize="16" Padding="4,8" VerticalAlignment="Center" Click="Collapse_Click"/>
+        <Grid x:Name="ComposerToolbar" ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="34"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid x:Name="ModelHomeSlot" Height="32">
+            <local:ClientHandleButton x:Name="ModelButton" Style="{StaticResource QuietButton}" BorderThickness="1" BorderBrush="{StaticResource DividerBrush}" CornerRadius="16" Padding="9,0" Width="172" Height="32" HorizontalAlignment="Left" HorizontalContentAlignment="Center" Click="Model_Click">
+              <StackPanel Orientation="Horizontal" Spacing="7" IsHitTestVisible="False">
+                <FontIcon Glyph="&#xE950;" FontSize="13" Foreground="{StaticResource AccentTextBrush}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ModelText" Text="由客户端控制" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="122" VerticalAlignment="Center"/>
+                <FontIcon Glyph="&#xE70D;" FontSize="9" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+              </StackPanel>
+            </local:ClientHandleButton>
+            <Button x:Name="ModelHomeButton" Visibility="Collapsed" HorizontalAlignment="Left" Height="30" CornerRadius="15" FontSize="12" Padding="10,0" BorderThickness="1" BorderBrush="{StaticResource DividerBrush}" Style="{StaticResource QuietButton}" Content="入口归位" Click="ModelHome_Click"/>
+          </Grid>
+          <Button x:Name="AppearanceButton" Grid.Column="1" Width="34" Height="32" Style="{StaticResource QuietButton}" Padding="0" Click="Appearance_Click" AutomationProperties.Name="外观设置" ToolTipService.ToolTip="玻璃外观与窗口设置"><FontIcon Glyph="&#xE713;" FontSize="15" Foreground="{StaticResource SecondaryTextBrush}"/></Button>
+          <Button Grid.Column="2" Content="Esc  收起" Style="{StaticResource QuietButton}" FontSize="12" Padding="6,0" Height="32" VerticalAlignment="Center" Click="Collapse_Click"/>
         </Grid>
       </StackPanel>
     </Grid>
-    <ToggleButton x:Name="PureModeButton" Width="28" Height="28" MinWidth="28" MinHeight="28" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,44,0"
-                  Padding="6" CornerRadius="14" BorderThickness="1" BorderBrush="{StaticResource PanelStrokeBrush}" Background="#12000000" Foreground="{StaticResource MainTextBrush}"
-                  Click="PureMode_Click" AutomationProperties.Name="开启纯净模式" ToolTipService.ToolTip="开启纯净模式">
-      <ToggleButton.Resources>
-        <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#28C4DCB7"/>
-        <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#38C4DCB7"/>
-        <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#48C4DCB7"/>
-        <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#99C4DCB7"/>
-      </ToggleButton.Resources>
-      <Grid Width="14" Height="14" IsHitTestVisible="False">
-        <Path Data="M 1,5 L 1,1 L 5,1 M 9,1 L 13,1 L 13,5 M 13,9 L 13,13 L 9,13 M 5,13 L 1,13 L 1,9" Stroke="{StaticResource MainTextBrush}" StrokeThickness="1.2"/>
-        <Ellipse x:Name="PureModeDot" Width="3" Height="3" Fill="{StaticResource AccentTextBrush}" Visibility="Collapsed"/>
-      </Grid>
-    </ToggleButton>
+    <Border x:Name="PureModeHotspot" Width="62" Height="24" HorizontalAlignment="Right" VerticalAlignment="Top"
+            Background="#01000000" IsDoubleTapEnabled="True" DoubleTapped="PureModeHotspot_DoubleTapped"
+            AutomationProperties.Name="双击右上角空白区域切换纯净模式"/>
     <local:WindowDragSurface x:Name="WindowDragHandle" Width="72" Height="24" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,6,0,0" Background="Transparent" Opacity="0.6" ToolTipService.ToolTip="拖动窗口" AutomationProperties.Name="拖动窗口" AutomationProperties.HelpText="按住并拖动可移动窗口" PointerPressed="WindowDrag_PointerPressed" PointerMoved="WindowDrag_PointerMoved" PointerReleased="WindowDrag_PointerReleased" PointerCaptureLost="WindowDrag_PointerReleased" PointerCanceled="WindowDrag_PointerReleased">
       <Border Width="32" Height="3" CornerRadius="1.5" Background="{StaticResource MainTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
     </local:WindowDragSurface>
@@ -134,7 +154,7 @@
     <Grid x:Name="EdgeHighlightLayer" Visibility="Collapsed" Margin="32,0" IsHitTestVisible="False" Opacity="0.6">
       <Border x:Name="OuterHighlight" BorderThickness="1" CornerRadius="11">
         <Border.BorderBrush>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <LinearGradientBrush x:Name="OuterHighlightBrush" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#F2FFFFFF" Offset="0"/>
             <GradientStop Color="#A6FFFFFF" Offset="0.18"/>
             <GradientStop Color="#1FFFFFFF" Offset="0.55"/>

@@ -15,6 +15,28 @@ public sealed record FormattedBlock(string Kind, string Text, List<FormattedInli
 public sealed record MessagePart(string Kind, string Text, List<FormattedBlock>? Blocks = null);
 public sealed record MessageBlock(string Id, string Role, string Text, List<MessagePart>? Parts = null);
 public sealed record SourceCapabilities(bool CanRead = false, bool CanSend = false, bool CanStop = false, bool CanSelectModel = false);
+public sealed record ModelQuota(string Model, double Remaining, string Source, DateTimeOffset ObservedAt, DateTimeOffset? ResetsAt = null)
+{
+    public bool Matches(string model, DateTimeOffset now) =>
+        string.Equals(Model, model, StringComparison.OrdinalIgnoreCase) && Remaining is >= 0 and <= 100
+        && ObservedAt <= now.AddSeconds(15) && now - ObservedAt <= TimeSpan.FromMinutes(10)
+        && (ResetsAt == null || ResetsAt > now);
+}
+
+internal static class Clients
+{
+    internal static readonly string[] All = ["ChatGPT", "Claude", "DeepSeek", "Antigravity"];
+    internal const string UnknownModel = "由客户端控制";
+    internal static string Name(string provider) => provider switch
+    {
+        "ChatGPT" => "ChatGPT / Codex",
+        "Claude" => "Claude Code",
+        "DeepSeek" => "DeepSeek Harness",
+        "Antigravity" => "Google Antigravity",
+        _ => provider
+    };
+}
+
 public sealed record SourceSnapshot
 {
     public string Provider { get; init; } = "ChatGPT";
@@ -23,7 +45,10 @@ public sealed record SourceSnapshot
     public string SourceKey { get; init; } = "";
     public long WindowHandle { get; init; }
     public string Title { get; init; } = "";
-    public string Model { get; init; } = "由客户端控制";
+    public string Model { get; init; } = Clients.UnknownModel;
+    public string ModelId { get; init; } = "";
+    public string Effort { get; init; } = "";
+    public ModelQuota? Quota { get; init; }
     public string Draft { get; init; } = "";
     public bool IsGenerating { get; init; }
     public bool Partial { get; init; }
@@ -39,10 +64,10 @@ public sealed record BridgeReply(bool Ok, SourceSnapshot? Snapshot = null, strin
 public sealed class AppearanceSettings
 {
     public bool PureMode { get; set; }
-    public const double DefaultTextSize = 20;
+    public const double DefaultTextSize = 17;
     private double textSize = DefaultTextSize;
     public double TextSize { get => textSize; set => textSize = double.IsFinite(value) ? Math.Clamp(value, 12, 28) : DefaultTextSize; }
-    public const double DefaultCornerRadius = 11;
+    public const double DefaultCornerRadius = 22;
     private double cornerRadius = DefaultCornerRadius;
     public double Transparency { get; set; } = 70;
     public double Frosting { get; set; } = 45;
@@ -55,8 +80,8 @@ public sealed class AppearanceSettings
     public bool AlwaysOnTop { get; set; }
     public bool AllowForegroundInput { get; set; }
     public string Provider { get; set; } = "ChatGPT";
-    public int Width { get; set; } = 420;
-    public int Height { get; set; } = 820;
+    public int Width { get; set; } = 434;
+    public int Height { get; set; } = 752;
     public int? X { get; set; }
     public int? Y { get; set; }
     public int? CompactWidgetX { get; set; }
@@ -64,4 +89,9 @@ public sealed class AppearanceSettings
     public int ClientHandleDock { get; set; } = 1;
     public double ClientHandleX { get; set; } = 1;
     public double ClientHandleY { get; set; } = .46;
+    public EntryPosition? ClientEntry { get; set; }
+    public EntryPosition ModelEntry { get; set; } = new(EntryDock.Home);
 }
+
+public enum EntryDock { Home, Left, Right, Free }
+public sealed record EntryPosition(EntryDock Dock, double Along = .44, int ScreenX = 0, int ScreenY = 0);

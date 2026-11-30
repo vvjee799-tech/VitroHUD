@@ -19,9 +19,9 @@ internal static class ReplyResult
         if (reply.Ok) return ResultCode.Accepted;
         if (Enum.TryParse<ResultCode>(reply.Code, out var code) && Enum.IsDefined(code) && code != ResultCode.None) return code;
         // Only classification is retained. Error text can contain client-supplied data.
-        if (reply.Error.Contains("待确认")) return ResultCode.SubmissionUnknown;
+        if (reply.Error.Contains("待确认") || reply.Error.Contains("尚未核对到提交回执")) return ResultCode.SubmissionUnknown;
+        if (reply.Error.Contains("会话已") || reply.Error.Contains("会话身份") || reply.Error.Contains("已切换会话")) return ResultCode.SourceChanged;
         if (reply.Error.Contains("草稿")) return ResultCode.DraftConflict;
-        if (reply.Error.Contains("会话已") || reply.Error.Contains("会话身份")) return ResultCode.SourceChanged;
         return ResultCode.Rejected;
     }
 }
@@ -61,23 +61,44 @@ internal sealed class DiagnosticJournal(string root, int maxFileBytes = 1_048_57
     private void Trim()
     {
         var files = Files(); long retained = 0; var count = 0;
+        var expectedDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         foreach (var file in files)
         {
             var keep = file.FullName == current || file.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-7) && count < maxFiles && retained + file.Length <= maxTotalBytes;
             if (keep) { count++; retained += file.Length; continue; }
             // Only our own non-link log files in this exact directory can expire.
-            if (Path.GetDirectoryName(Path.GetFullPath(file.FullName)) == Path.GetFullPath(root)) file.Delete();
+            var fileDir = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(file.FullName)) ?? "");
+            if (string.Equals(fileDir, expectedDir, StringComparison.OrdinalIgnoreCase))
+            {
+                try { file.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
+    }
+    private static IEnumerable<DiagnosticEntry> ReadFileEntries(FileInfo file)
+    {
+        var entries = new List<DiagnosticEntry>();
+        try
+        {
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            while (reader.ReadLine() is { } line)
+            {
+                try
+                {
+                    if (JsonSerializer.Deserialize<DiagnosticEntry>(line, Json) is { } entry) entries.Add(entry);
+                }
+                catch (JsonException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return entries;
     }
     internal string Recent(int limit = 120)
     {
         try
         {
-            return string.Join("\n", Files().Take(4).SelectMany(f => File.ReadLines(f.FullName)).Select(line =>
-            {
-                try { return JsonSerializer.Deserialize<DiagnosticEntry>(line, Json); } catch (JsonException) { return null; }
-            }).Where(e => e != null).OrderBy(e => e!.Time).TakeLast(limit).Select(e =>
-                $"{e!.Time.ToLocalTime():MM-dd HH:mm:ss.fff}  {e.Provider}/{e.Operation}  {e.Event}  {e.Code}  请求:{e.Request ?? "-"}" +
+            return string.Join("\n", Files().Take(4).SelectMany(ReadFileEntries).OrderBy(e => e.Time).TakeLast(limit).Select(e =>
+                $"{e.Time.ToLocalTime():MM-dd HH:mm:ss.fff}  {e.Provider}/{e.Operation}  {e.Event}  {e.Code}  请求:{e.Request ?? "-"}" +
                 (e.State == null ? "" : $" 状态:{e.State}") + (e.DurationMs == null ? "" : $" 耗时:{e.DurationMs}ms") +
                 (e.ExceptionType == null ? "" : $" 异常:{e.ExceptionType} {e.HResult}") +
                 (e.ClientVersion == null ? "" : $" 客户端:{e.ClientVersion} 实例:{e.ClientInstance}") +
@@ -115,9 +136,9 @@ internal static class DiagnosticLog
     {
         try
         {
-            provider = provider is "DeepSeek" or "Claude" or "ChatGPT" ? provider : "App";
-            operation = operation is "read" or "send" or "stop" or "model-menu" or "choose-model" or "launch" or "none" ? operation : "other";
-            state = state is "connected" or "connected-background" or "client-error" or "read-error" or "disconnected" or "paused" or "unrecognized" or "upstream-error" ? state : null;
+            provider = Clients.All.Contains(provider) ? provider : "App";
+            operation = operation is "read" or "overview" or "send" or "stop" or "model-menu" or "choose-model" or "launch" or "none" ? operation : "other";
+            state = state is "connected" or "connected-background" or "observed" or "client-error" or "read-error" or "disconnected" or "paused" or "unrecognized" or "upstream-error" ? state : null;
             string? version = null, instance = null;
             if (clientPath != null)
             {
