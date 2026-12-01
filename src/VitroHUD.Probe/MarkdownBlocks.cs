@@ -6,7 +6,7 @@ namespace VitroHUD.Probe;
 internal static partial class MarkdownBlocks
 {
     [GeneratedRegex(@"^(?<indent>\s*)(?<marker>[-+*]|\d+[.)])\s+(?<text>.+)$", RegexOptions.None, 100)] private static partial Regex ListLine();
-    [GeneratedRegex(@"(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)|\[[^\]\n]+\]\(https?://[^\s)]+\))", RegexOptions.None, 100)] private static partial Regex Inline();
+    [GeneratedRegex(@"(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<!\w)__[^_\n]+__(?!\w)|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!\w)_[^_\n]+_(?!\w)|\[[^\]\n]+\]\(https?://[^\s)]+\))", RegexOptions.None, 100)] private static partial Regex Inline();
     [GeneratedRegex(@"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$", RegexOptions.None, 100)] private static partial Regex TableRule();
     internal static List<FormattedBlock> Parse(string text, bool markdown)
     {

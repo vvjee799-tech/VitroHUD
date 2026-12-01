@@ -23,6 +23,7 @@ internal static partial class Program
     private static string codexConversation = "";
     private static VitroHUD.Probe.CodexQuotaReader? backgroundCodexQuota;
     private static string backgroundCodexThread = "";
+    private static readonly VitroHUD.Probe.AntigravityConnection antigravityConnection = new();
     private static string activeTrace = "";
     private static string lastPageFault = "";
 
@@ -541,7 +542,8 @@ internal static partial class Program
     {
         try
         {
-            if (Provider == "Antigravity") return new(true, ReadAntigravity());
+            if (Provider == "Antigravity")
+                return new(true, !overview && antigravityConnection.IsConnected ? antigravityConnection.Read() : ReadAntigravity());
             if (Provider == "Claude" && VitroHUD.Probe.ClaudeConnection.IsConfigured)
             {
                 try
@@ -758,7 +760,31 @@ internal static partial class Program
         }
         if (request.Op == "read") return Read(request.SourceKey);
         if (request.Op == "overview") return Read(overview: true);
-        if (Provider == "Antigravity") return new(false, Error: "请在 Google Antigravity 原客户端操作。");
+        if (Provider == "Antigravity")
+        {
+            try
+            {
+                switch (request.Op)
+                {
+                    case "list-antigravity":
+                        return new(true, Conversations: VitroHUD.Probe.AntigravityConnection.Recent());
+                    case "connect-antigravity":
+                        var source = antigravityConnection.Connect(request.Value);
+                        return source != null ? new(true, source) : new(false, Error: "没有可读取的原会话正文。");
+                    case "disconnect-antigravity":
+                        antigravityConnection.Disconnect();
+                        return Read();
+                    case "send":
+                        return antigravityConnection.Send(request);
+                    default:
+                        return new(false, Error: "请在 Google Antigravity 原客户端操作。");
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                return new(false, Error: "本地会话记录暂不可用。", Code: nameof(ResultCode.ClientUnavailable));
+            }
+        }
         if (request.SourceKey.Length == 0) return new(false, Error: "请先连接目标会话");
         if (Provider == "Claude" && VitroHUD.Probe.ClaudeConnection.IsConfigured)
         {
@@ -1026,6 +1052,18 @@ internal static partial class Program
     private static int SelfTest()
     {
         if (!ModelQuotaChecks()) return 49;
+        using var antigravityFixture = new System.IO.StringReader("""
+            {"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"<USER_REQUEST>\n测试\n</USER_REQUEST>\n<ADDITIONAL_METADATA>private</ADDITIONAL_METADATA>"}
+            {"step_index":1,"type":"SYSTEM_MESSAGE","source":"SYSTEM","content":"internal"}
+            {"step_index":2,"type":"PLANNER_RESPONSE","source":"MODEL","thinking":"internal"}
+            {"step_index":3,"type":"PLANNER_RESPONSE","source":"MODEL","content":"**收到** VITROHUD_TEST_TOKEN"}
+            {"step_index":4,"type":"PLANNER_RESPONSE"
+            """);
+        var antigravity = VitroHUD.Probe.AntigravityTranscript.Parse(antigravityFixture);
+        if (!antigravity.Partial || antigravity.Messages.Count != 2 || antigravity.Messages[0].Text != "测试"
+            || antigravity.UserInputs.Count != 1 || antigravity.UserInputs[0] != "测试"
+            || antigravity.Messages[1].Role != "assistant" || antigravity.Messages[1].Text != "收到 VITROHUD_TEST_TOKEN"
+            || antigravity.Messages[1].Parts?[0].Blocks?[0].Inlines?[0].Bold != true) return 50;
         if (Wire.Hash("a") != Wire.Hash("a") || Wire.Hash("a") == Wire.Hash("b")) return 1;
         var req = JsonSerializer.Deserialize<BridgeRequest>("{\"op\":\"send\",\"sourceKey\":\"x\",\"text\":\"测试\\n第二行\"}", Wire.Json)!;
         if (req.Text != "测试\n第二行") return 2;
@@ -1131,6 +1169,6 @@ internal static partial class Program
             if (!LocalEndpoint.OwnedBy(port, Environment.ProcessId) || LocalEndpoint.OwnedBy(port, -1)) return 21;
         }
         finally { listener.Stop(); }
-        Console.WriteLine("{\"passed\":true,\"checks\":[\"wire-roundtrip\",\"source-identity\",\"search-field-exclusion\",\"provider-composer-fixtures\",\"repeated-message-order\",\"claude-canonical-session-guard\",\"model-menu-path-roundtrip\",\"placeholder-vs-real-draft\",\"body-vs-client-metadata\",\"typed-parts-roundtrip-and-legacy\",\"unbound-draft-migration\",\"inactive-submit-receipt\",\"newer-draft-protection\",\"target-draft-conflict\",\"structured-inline-and-code-roundtrip\",\"whitespace-code-preservation\",\"nested-list-copy\",\"empty-block-metadata\",\"model-selection-readback\",\"loopback-endpoint-owner\",\"explicit-thread-link-guard\",\"canonical-ipc-message-order\",\"ipc-markdown-and-code\",\"claude-message-groups-and-code\",\"markdown-renderer-text-contract\",\"legacy-config-migration\"]}"); return 0;
+        Console.WriteLine("{\"passed\":true,\"checks\":[\"wire-roundtrip\",\"source-identity\",\"search-field-exclusion\",\"provider-composer-fixtures\",\"repeated-message-order\",\"claude-canonical-session-guard\",\"model-menu-path-roundtrip\",\"placeholder-vs-real-draft\",\"body-vs-client-metadata\",\"typed-parts-roundtrip-and-legacy\",\"unbound-draft-migration\",\"inactive-submit-receipt\",\"newer-draft-protection\",\"target-draft-conflict\",\"structured-inline-and-code-roundtrip\",\"whitespace-code-preservation\",\"nested-list-copy\",\"empty-block-metadata\",\"model-selection-readback\",\"loopback-endpoint-owner\",\"explicit-thread-link-guard\",\"canonical-ipc-message-order\",\"ipc-markdown-and-code\",\"claude-message-groups-and-code\",\"markdown-renderer-text-contract\",\"legacy-config-migration\",\"antigravity-transcript-role-and-metadata\"]}"); return 0;
     }
 }

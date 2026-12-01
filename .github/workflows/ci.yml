@@ -54,6 +54,18 @@ jobs:
       - name: Test page compatibility fixtures in headless Chrome
         run: node tests/run-page-fixtures.mjs
 
+      - name: Build and verify Antigravity MCP plugin
+        working-directory: tools/antigravity-mcp
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          node --check server.mjs
+          foreach ($file in 'plugin.json', 'mcp_config.json', 'server.mjs', 'app.html', 'THIRD_PARTY_LICENSES.txt') {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+              throw "Missing Antigravity MCP plugin output: $file"
+            }
+          }
+
       # Publishes both processes, validates XAML/assets and runs Probe --self-test.
       # Do not launch the desktop app or connect to a real client in CI.
       - name: Publish and self-test Windows x64 payload

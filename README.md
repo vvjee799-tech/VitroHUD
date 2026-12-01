@@ -6,7 +6,7 @@
 
 <p><strong>把已有的官方 AI 客户端会话，优雅投射到 Windows 桌面的原生流体玻璃侧栏</strong></p>
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0--beta.1-blue.svg?style=flat-square)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D6.svg?style=flat-square&logo=windows)](https://www.microsoft.com/windows)
 [![Release](https://img.shields.io/badge/release-v1.0.0-2e7d32.svg?style=flat-square)](https://github.com/vvjee799-tech/VitroHUD/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-4d7754.svg?style=flat-square)](LICENSE)
@@ -39,9 +39,9 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
 
 它采用纯本机进程桥接技术，直接连接宿主机上已经登录、正在运行的官方桌面客户端。**不走任何第三方中间代理服务器，不伪造任何身份，不调用模型收费 API**。它将现有会话以轻量、通透的玻璃侧栏悬浮于屏幕边缘；即便原客户端最小化或退入后台，依然可以在 VitroHUD 中实时查看消息流、换行输入、无损保留缩进、切换模型并调整深度思考（Effort）等级，并在侧边入口直观查看模型剩余额度。
 
-> ℹ️ **v1.0.0 兼容性边界说明**
+> ℹ️ **版本与兼容性边界说明**
 >
-> VitroHUD `1.0.0` 为首个正式开源版本。启动后自动发现本机客户端安装路径，不按客户端发布版本号强行拦截，连接后按实际探测到的能力启用读写功能；当官方客户端上游接口发生变化时仍可能需要跟进适配。各客户端的真机实测与离线自动化覆盖范围均如实记录于 [capability-tests.md](capability-tests.md)（其中 Google Antigravity 当前仅支持只读模型与余量观测）。
+> VitroHUD 当前正式版为 `1.0.0`（Antigravity 提供模型和额度只读观测），当前预发布版为 `1.1.0-beta.1`（新增 Google Antigravity 本地会话记录读取与可选 MCP 会话插件发送）。启动后自动发现本机客户端安装路径，连接后按实际探测到的能力启用读写功能；各客户端的验证范围见 [capability-tests.md](capability-tests.md)。
 
 ---
 
@@ -59,7 +59,7 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
   - [第二步 A：连接 ChatGPT / Codex 模式](#第二步-a连接-chatgpt--codex-模式)
   - [第二步 B：连接 Claude Code 模式](#第二步-b连接-claude-code-模式)
   - [第二步 C：连接 DeepSeek Harness](#第二步-c连接-deepseek-harness)
-  - [第二步 D：Google Antigravity 模型与余量观测（只读）](#第二步-dgoogle-antigravity-模型与余量观测只读)
+  - [第二步 D：Google Antigravity 原会话](#第二步-dgoogle-antigravity-原会话)
   - [第三步：日常操作、快捷手势与窗口控制](#第三步日常操作快捷手势与窗口控制)
 - [🛠️ 深度技术架构剖析](#architecture)
   - [多进程隔离与数据拓扑](#多进程隔离与数据拓扑)
@@ -127,14 +127,14 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
 
 ## 📊 客户端兼容性矩阵
 
-以下矩阵汇总了实际真机实测基线与当前 `1.0.0` 能力边界（完整验证记录见 [capability-tests.md](capability-tests.md)）：
+以下矩阵汇总了实际真机实测基线与当前 `1.1.0-beta.1` 预发布能力边界（完整验证记录见 [capability-tests.md](capability-tests.md)）：
 
 | 客户端及已测基线 | 核心通信 / 观测技术 | 已验证 / 已实现能力 | 当前版本已知限制 |
 | :--- | :--- | :--- | :--- |
 | **Claude Code**<br><code>4.4212.0.0</code><br>*(Code 模式)* | **私有带 ACL 本地工作区桥接**<br>+ Renderer JS 事件调度 | • 最小化后会话持续静默同步<br>• 单次多行提交并接收流式回复<br>• 实时切换模型与推理深度并回读<br>• 支持 `claude.ai/chat/` 会话 URL 识别 | • 首次建立需在原客户端控制台执行连接脚本<br>• 客户端重载或退出后需重连<br>• 官方通道未开放后台强行终止生成<br>• Cowork 与普通聊天写入暂未完成全量验收 |
 | **ChatGPT / Codex**<br><code>26.1027.3384.0</code><br>*(Codex 模式)* | **官方命名管道 IPC** (`codex-ipc`)<br>+ 本地会话事件用量读取 | • 窗口最小化后消息稳定双向收发<br>• 模型与推理等级动态切换并核对回执<br>• 原客户端切页后保持固定订阅<br>• 读取当前绑定 Codex 会话的本地模型用量窗口 | • 校验管道所属客户端进程与会话所有者（不再限定 WindowsApps 路径）<br>• 普通 ChatGPT 聊天模式未接入此管道协议<br>• 后台通道暂未开放中断生成接口 |
 | **DeepSeek Harness**<br><code>0.2.1-rc.5</code> / <code>0.2.0-rc.2</code><br>历史补充：<code>rc.3</code> | **回环专用页面桥接**<br>+ 剪贴板受控注入 | • 原窗口最小化时从侧栏单次发送，原会话确认无重复，助手回复同步回侧栏<br>• 提交状态回执、字号保存与脱敏日志导出实测通过<br>• `rc.3` 历史实测：模型/推理切换、多行格式保留及原草稿保护 | • 必须通过“启动后台模式”建立本机页面桥接，客户端退出后需重连<br>• 停止生成未完成全量验收<br>• 客户端内部页面结构随版本升级可能需要跟进适配 |
-| **Google Antigravity**<br>*(只读观测)* | **UI Automation 只读探测**<br>+ 可见额度面板解析 | • 自动识别单窗口中的当前模型与推理等级<br>• 当原客户端展示“Model Quota / 模型额度”面板时读取对应模型剩余额度 | • **仅只读观测**，暂不支持会话正文读取与消息发送<br>• 打开多个窗口或最小化时不输出猜测结果 |
+| **Google Antigravity** | 本地会话记录、可选 MCP 会话插件和 UI Automation | • 选择已有会话并读取正文<br>• 在同一会话中打开 VitroHUD 插件后发送普通用户消息<br>• 观察单窗口的当前模型、推理等级及可见额度 | • 收发实测覆盖 Antigravity 2.36.0<br>• 停止生成和切换模型在原客户端操作 |
 
 > 📌 **深度测试报告**：详细的验证记录请查阅 [capability-tests.md](capability-tests.md)，界面设计约束与手动验收清单请查阅 [design-qa.md](design-qa.md)。
 
@@ -147,7 +147,7 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
 普通用户无需安装 .NET SDK 或配置编译环境：
 
 1. 打开本仓库右侧的 **[GitHub Releases](https://github.com/vvjee799-tech/VitroHUD/releases/latest)**；
-2. 下载最新版本的 `VitroHUD-v1.0.0-win-x64.zip`（可选同时下载 `.sha256` 文件校验完整性）；
+2. 下载最新正式版 `VitroHUD-v1.0.0-win-x64.zip`（如需体验 Google Antigravity 原会话读取与插件发送，请前往 [Releases 页面](https://github.com/vvjee799-tech/VitroHUD/releases) 下载预发布包 `VitroHUD-v1.1.0-beta.1-win-x64.zip`，包内已附带构建好的 `vitrohud-antigravity` 插件；可选同时下载 `.sha256` 文件校验完整性）；
 3. 将整个压缩包**完整解压**到一个固定目录（不要只复制单个 `.exe`）；
 4. 双击运行目录内的 `VitroHUD.exe` 即可。
 
@@ -332,12 +332,19 @@ VitroHUD 启动后会自动查找运行中的客户端、安装登记、常见�
 
 ---
 
-### 第二步 D：Google Antigravity 模型与余量观测（只读）
+### 第二步 D：Google Antigravity 原会话
 
-在客户端对比菜单中选择 **Google Antigravity** 时，VitroHUD 会以只读方式识别本机打开的单个 Antigravity 窗口，自动提取当前模型名称与推理等级；若原客户端当前展开了“Model Quota / 模型额度”面板，侧栏与客户端对比菜单还会同步显示对应模型的剩余额度。
+1. 在 VitroHUD 的客户端对比菜单选择 **Google Antigravity**，打开设置里的 **连接后台会话…**。
+2. 按更新时间和首条消息选择已有会话。VitroHUD 会显示该会话本机记录中的用户消息和助手回复。
+3. 要发送消息，先安装下方的可选插件。在 Antigravity 打开同一段会话，从 **Overview → Plugins → VitroHUD** 打开插件面板。面板显示已连接后，可从 VitroHUD 发送。原会话面板保持打开时，可以最小化 Antigravity。
 
-> [!NOTE]
-> Google Antigravity 适配目前仅包含**只读模型与余量观测**，不会读取或写入会话内容。
+#### 安装可选的 Antigravity 插件
+
+预发布包（`VitroHUD-v1.1.0-beta.1-win-x64.zip`）中的 `vitrohud-antigravity` 文件夹是已构建的插件。将整个文件夹放入 Antigravity 的个人插件目录 `%USERPROFILE%\.gemini\config\plugins`，然后在 Antigravity 的 **Customizations → Installed → VitroHUD → MCP** 核对服务已启用。如果服务一直显示正在启动，在其菜单中选择 **Restart**。如果目标位置已有同名插件，请先核对现有版本。
+
+从源码构建插件时，进入 `tools/antigravity-mcp`，运行 `npm ci --ignore-scripts` 和 `npm run build`。将 `plugin.json`、`mcp_config.json`、`server.mjs`、`app.html` 和 `THIRD_PARTY_LICENSES.txt` 放入个人插件目录下的 `vitrohud-antigravity` 文件夹。
+
+未连接原会话时，VitroHUD 仍可从单个可见窗口读取当前模型与推理等级。在 Antigravity 展开 **Model Quota / 模型额度** 后，可以看到对应的可见额度。
 
 ---
 
@@ -415,6 +422,7 @@ flowchart TD
         CodexHandler["CodexPipe.cs<br/>· 命名管道与用量事件"]
         ClaudeHandler["ClaudeConnection.cs<br/>· ACL 工作区桥接"]
         DeepSeekHandler["BackgroundPage.cs<br/>· 回环 DevTools 协议"]
+        AntigravityHandler["AntigravityConnection.cs<br/>· 本地记录与会话插件"]
         QuotaHandler["ModelQuotaReader.cs & UiaContent.cs<br/>· UIA 探测与模型余量读取"]
     end
 
@@ -422,7 +430,7 @@ flowchart TD
         CodexApp["OpenAI Codex 客户端"]
         ClaudeApp["Claude Code 桌面端"]
         DeepSeekApp["DeepSeek Harness"]
-        AntigravityApp["Google Antigravity (只读)"]
+        AntigravityApp["Google Antigravity"]
     end
 
     UI --> Broker
@@ -431,18 +439,20 @@ flowchart TD
     Dispatcher --> CodexHandler
     Dispatcher --> ClaudeHandler
     Dispatcher --> DeepSeekHandler
+    Dispatcher --> AntigravityHandler
     Dispatcher --> QuotaHandler
 
     CodexHandler <-->|"\\.\pipe\codex-ipc<br/>(PID & 身份校验)"| CodexApp
     ClaudeHandler <-->|".vitrohud-bridge-*<br/>(带 ACL 文件总线)"| ClaudeApp
     DeepSeekHandler <-->|"127.0.0.1:port<br/>WebSocket"| DeepSeekApp
+    AntigravityHandler <-->|"本地记录与当前用户命名管道"| AntigravityApp
     QuotaHandler -.->|"只读 UIA 模型/额度"| AntigravityApp
 
     classDef desktop fill:#edf5fa,stroke:#a7c5d6,color:#243d4d,rx:12,ry:12
     classDef bridge fill:#f0f6ec,stroke:#bacfb0,color:#324b36,rx:12,ry:12
     classDef client fill:#f3f0f9,stroke:#c9bddc,color:#493e5d,rx:12,ry:12
     class UI,Entries,DraftMgr,Broker,Backdrop desktop
-    class PipeIn,PipeOut,Dispatcher,CodexHandler,ClaudeHandler,DeepSeekHandler,QuotaHandler bridge
+    class PipeIn,PipeOut,Dispatcher,CodexHandler,ClaudeHandler,DeepSeekHandler,AntigravityHandler,QuotaHandler bridge
     class CodexApp,ClaudeApp,DeepSeekApp,AntigravityApp client
     style Frontend fill:#f7fafc,stroke:#c6d9e2,color:#243d4d
     style IPC_Link fill:#f8fbf5,stroke:#cbdcc3,color:#324b36
@@ -468,6 +478,7 @@ src/
 │
 ├── VitroHUD.Desktop/                     # WinUI 3 原生桌面渲染工程
 │   ├── MainWindow.xaml / .cs             # 侧栏主视图、轮询调度器、外观与会话固定逻辑
+│   ├── MainWindow.Antigravity.cs         # Antigravity 本地会话选择与连接弹窗
 │   ├── MainWindow.ClientHandle.cs        # 客户端与模型双流体入口的拖拽、贴边与独立浮动调度
 │   ├── MainWindow.EntryMenus.cs          # 多客户端余量对比菜单与模型/推理选择菜单
 │   ├── MainWindow.PureMode.cs            # 无干扰纯净模式切换与双态布局控制
@@ -486,6 +497,9 @@ src/
 └── VitroHUD.Probe/                       # 隔离的后台探测、适配与额度引擎
     ├── Program.cs                        # 控制台入口、Stdin/Stdout 调度、--diagnose-client / --client-summary / --self-test
     ├── Program.ClientModels.cs           # Antigravity 只读模型识别与可见模型额度面板读取
+    ├── AntigravityConnection.cs          # Antigravity 本地会话连接管理与发送回执核对
+    ├── AntigravitySendChannel.cs         # 当前 Windows 用户命名管道服务端（对接会话内 MCP 插件）
+    ├── AntigravityTranscript.cs          # Antigravity 本地 transcript.jsonl 解析与元数据过滤
     ├── ModelQuotaReader.cs               # 模型/推理后缀解析、额度行提取与 Codex 会话用量事件读取
     ├── CodexPipe.cs                      # OpenAI Codex 命名管道双向协议驱动
     ├── ClaudeConnection.cs               # Claude 安全私有文件桥接与 Windows ACL 权限硬化
@@ -495,6 +509,9 @@ src/
     ├── LocalEndpoint.cs                  # 本机回环端口与进程 PID 反查校验防劫持模块
     ├── UiaContent.cs / ForegroundInput.cs# 独立 STA UI Automation 探测与受控前台输入回退
     └── MarkdownBlocks.cs / TranscriptParts.cs # Markdown 块解析与结构化消息分段器
+
+tools/
+└── antigravity-mcp/                      # 可选的 Antigravity MCP 会话插件源码与构建脚本
 ```
 
 ---
@@ -518,9 +535,10 @@ src/
 - **本地端口反查防劫持**：通过 `LocalEndpoint.OwnedBy(port, pid)` 反查 TCP 监听表（支持缓冲区动态重试），严格确认端口归属目标客户端进程，杜绝本地端口伪造；
 - **无损缩进写入与发送前核对**：通过原编辑器纯文本粘贴管道注入多行与代码缩进，点击发送前逐字核对会话身份与草稿，不匹配立即取消。
 
-#### 4. Google Antigravity 模式：只读模型与可见额度读取（`Program.ClientModels.cs`）
+#### 4. Google Antigravity 模式（`AntigravityConnection.cs`）
 
-- 仅在检测到单个未最小化窗口时，通过有界 UI Automation 遍历可见模型按钮及“Model Quota / 模型额度”面板，严格匹配当前模型名称后展示剩余百分比，不猜测多窗口归属，也不写入会话。
+- 用会话 ID 读取 Antigravity 的本地记录。发送时将选中的会话与插件所在会话核对，使用当前 Windows 用户专属的命名管道交接消息。只有在同一会话记录中看到对应的普通用户消息后，才确认提交。
+- 当前模型与可见额度继续通过 `Program.ClientModels.cs` 探测单个未最小化窗口。
 
 ---
 
@@ -685,7 +703,7 @@ node tests/run-page-fixtures.mjs
 
 ### Q2：为什么可以正常读取消息，但无法发送（输入框禁用）？
 
-1. 确认当前客户端支持写入（例如 Google Antigravity 当前仅支持只读模型与余量观测）；
+1. 对于 Antigravity，确认已在目标会话内打开 VitroHUD 插件，且插件面板显示已连接。
 2. 检查原官方客户端是否正处于“正在生成”状态或正在等待工具授权；
 3. 检查原客户端输入框是否已留有未发送草稿（VitroHUD 触发了防覆盖保护）。
 

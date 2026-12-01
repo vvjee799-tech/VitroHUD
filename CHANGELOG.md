@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.1.0-beta.1
+
+预发布版本，新增 Google Antigravity 原会话读取与可选 MCP 会话插件发送能力：
+
+- **Google Antigravity 原会话读取与可选 MCP 会话插件发送（预发布）**：支持按最近更新时间和首条消息列出并绑定本地 Antigravity 会话记录（过滤系统消息与内部元数据、修复正文内下划线误解析、容忍写入中的不完整行）；安装可选的 `vitrohud-antigravity` 插件并在原会话打开面板后，可通过当前 Windows 用户专属命名管道在原客户端最小化时发送普通用户消息并核对记录回执。
+- **可选插件工程与 CI 校验**：新增 `tools/antigravity-mcp/` 源码与打包脚本（构建产出 `app.html` 与 `THIRD_PARTY_LICENSES.txt`），并在 `.github/workflows/ci.yml` 接入自动构建与语法检查。
+- **验证与限制说明**：真机实测覆盖 Windows 下 Antigravity `2.36.0`（Probe 与会话插件最小化单次提交、助手回复回读及原草稿保留）；停止生成和切换模型仍在原客户端操作。
+
 ## 1.0.0
 
 首个正式开源版本，整合全部公开测试阶段能力并完成交互、额度观测、后台探测与打包体系升级：

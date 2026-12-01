@@ -1,6 +1,6 @@
 # VitroHUD
 
-Windows desktop projection of the user's existing official Claude, ChatGPT / Codex, DeepSeek Harness, and (read-only model/quota observation) Google Antigravity sessions. Never substitute model API calls or fabricated conversations for a working client connection.
+Windows desktop projection of the user's existing official Claude, ChatGPT / Codex, DeepSeek Harness, and Google Antigravity sessions (local transcript reading, optional in-conversation MCP send plugin, and read-only model/quota observation). Never substitute model API calls or fabricated conversations for a working client connection.
 
 Keep the approved glass sidebar layout. The composer footer is one row: one combined model/effort entry on the left (detachable with return-home support), settings and collapse on the right. Transparency and frosting are separate controls. Never reduce text opacity with the glass background.
 

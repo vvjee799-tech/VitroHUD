@@ -175,7 +175,9 @@ public sealed partial class MainWindow : Window
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SendButton, next.IsGenerating ? "停止生成" : "发送到原会话");
                 ToolTipService.SetToolTip(SendButton, next.IsGenerating
                     ? (next.Capabilities.CanStop ? "停止原客户端生成" : "当前后台通道暂不支持停止，请在原客户端停止")
-                    : "发送到原会话 · Enter 发送，Shift+Enter 换行");
+                    : provider == "Antigravity" && !next.Capabilities.CanSend
+                        ? "在目标 Antigravity 会话中打开 VitroHUD 插件以发送"
+                        : "发送到原会话 · Enter 发送，Shift+Enter 换行");
                 EmptyState.Visibility = !settings.PureMode && next.Messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 EmptyTitle.Text = next.Status == "unrecognized" ? "等待打开会话" : "打开一段官方会话";
                 EmptyDetail.Text = next.Detail;
@@ -477,7 +479,7 @@ public sealed partial class MainWindow : Window
             var provider = settings.Provider;
             if (provider == "Antigravity")
             {
-                ShowNotice("请直接在 Google Antigravity 打开原会话。侧栏只读取已识别的模型与额度。", InfoBarSeverity.Informational);
+                await SelectAntigravityConversationAsync();
                 return;
             }
             if (provider == "ChatGPT")

@@ -59,7 +59,8 @@ public sealed record SourceSnapshot
     public DateTimeOffset ObservedAt { get; init; } = DateTimeOffset.UtcNow;
 }
 public sealed record BridgeRequest(string Op, string SourceKey = "", string Text = "", string Value = "", bool AllowForegroundInput = false, long OriginWindow = 0, List<string>? MenuPath = null, string TraceId = "");
-public sealed record BridgeReply(bool Ok, SourceSnapshot? Snapshot = null, string Error = "", List<string>? Choices = null, string Code = "");
+public sealed record ConversationChoice(string Id, string Preview, DateTimeOffset UpdatedAt);
+public sealed record BridgeReply(bool Ok, SourceSnapshot? Snapshot = null, string Error = "", List<string>? Choices = null, string Code = "", List<ConversationChoice>? Conversations = null);
 
 public sealed class AppearanceSettings
 {
