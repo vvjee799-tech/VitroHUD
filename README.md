@@ -6,7 +6,7 @@
 
 <p><strong>把已有的官方 AI 客户端会话，优雅投射到 Windows 桌面的原生流体玻璃侧栏</strong></p>
 
-[![Version](https://img.shields.io/badge/version-1.1.0--beta.1-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0--beta.2-blue.svg?style=flat-square)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D6.svg?style=flat-square&logo=windows)](https://www.microsoft.com/windows)
 [![Release](https://img.shields.io/badge/release-v1.0.0-2e7d32.svg?style=flat-square)](https://github.com/vvjee799-tech/VitroHUD/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-4d7754.svg?style=flat-square)](LICENSE)
@@ -41,7 +41,7 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
 
 > ℹ️ **版本与兼容性边界说明**
 >
-> VitroHUD 当前正式版为 `1.0.0`（Antigravity 提供模型和额度只读观测），当前预发布版为 `1.1.0-beta.1`（新增 Google Antigravity 本地会话记录读取与可选 MCP 会话插件发送）。启动后自动发现本机客户端安装路径，连接后按实际探测到的能力启用读写功能；各客户端的验证范围见 [capability-tests.md](capability-tests.md)。
+> VitroHUD 当前正式版为 `1.0.0`（Antigravity 提供模型和额度只读观测），当前预发布版为 `1.1.0-beta.2`（新增 Google Antigravity 本地会话记录读取与可选 MCP 会话插件发送，并适配 Codex `26.1201+` 回环后台模式）。启动后自动发现本机客户端安装路径，连接后按实际探测到的能力启用读写功能；各客户端的验证范围见 [capability-tests.md](capability-tests.md)。
 
 ---
 
@@ -127,7 +127,7 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
 
 ## 📊 客户端兼容性矩阵
 
-以下矩阵汇总了实际真机实测基线与当前 `1.1.0-beta.1` 预发布能力边界（完整验证记录见 [capability-tests.md](capability-tests.md)）：
+以下矩阵汇总了实际真机实测基线与当前 `1.1.0-beta.2` 预发布能力边界（完整验证记录见 [capability-tests.md](capability-tests.md)）：
 
 | 客户端及已测基线 | 核心通信 / 观测技术 | 已验证 / 已实现能力 | 当前版本已知限制 |
 | :--- | :--- | :--- | :--- |
@@ -147,7 +147,7 @@ VitroHUD 是独立的社区开源项目，与 Anthropic、OpenAI、DeepSeek、Go
 普通用户无需安装 .NET SDK 或配置编译环境：
 
 1. 打开本仓库右侧的 **[GitHub Releases](https://github.com/vvjee799-tech/VitroHUD/releases/latest)**；
-2. 下载最新正式版 `VitroHUD-v1.0.0-win-x64.zip`（如需体验 Google Antigravity 原会话读取与插件发送，请前往 [Releases 页面](https://github.com/vvjee799-tech/VitroHUD/releases) 下载预发布包 `VitroHUD-v1.1.0-beta.1-win-x64.zip`，包内已附带构建好的 `vitrohud-antigravity` 插件；可选同时下载 `.sha256` 文件校验完整性）；
+2. 下载最新正式版 `VitroHUD-v1.0.0-win-x64.zip`（如需体验当前预发布版，请前往 [Releases 页面](https://github.com/vvjee799-tech/VitroHUD/releases) 下载 `VitroHUD-v1.1.0-beta.2-win-x64.zip`，包内已附带构建好的 `vitrohud-antigravity` 插件；可选同时下载 `.sha256` 文件校验完整性）；
 3. 将整个压缩包**完整解压**到一个固定目录（不要只复制单个 `.exe`）；
 4. 双击运行目录内的 `VitroHUD.exe` 即可。
 
@@ -345,7 +345,7 @@ VitroHUD 启动后会自动查找运行中的客户端、安装登记、常见�
 
 #### 安装可选的 Antigravity 插件
 
-预发布包（`VitroHUD-v1.1.0-beta.1-win-x64.zip`）中的 `vitrohud-antigravity` 文件夹是已构建的插件。将整个文件夹放入 Antigravity 的个人插件目录 `%USERPROFILE%\.gemini\config\plugins`，然后在 Antigravity 的 **Customizations → Installed → VitroHUD → MCP** 核对服务已启用。如果服务一直显示正在启动，在其菜单中选择 **Restart**。如果目标位置已有同名插件，请先核对现有版本。
+预发布包（`VitroHUD-v1.1.0-beta.2-win-x64.zip`）中的 `vitrohud-antigravity` 文件夹是已构建的插件。将整个文件夹放入 Antigravity 的个人插件目录 `%USERPROFILE%\.gemini\config\plugins`，然后在 Antigravity 的 **Customizations → Installed → VitroHUD → MCP** 核对服务已启用。如果服务一直显示正在启动，在其菜单中选择 **Restart**。如果目标位置已有同名插件，请先核对现有版本。
 
 从源码构建插件时，进入 `tools/antigravity-mcp`，运行 `npm ci --ignore-scripts` 和 `npm run build`。将 `plugin.json`、`mcp_config.json`、`server.mjs`、`app.html` 和 `THIRD_PARTY_LICENSES.txt` 放入个人插件目录下的 `vitrohud-antigravity` 文件夹。
 

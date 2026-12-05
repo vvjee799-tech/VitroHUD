@@ -56,18 +56,30 @@ internal sealed class DiagnosticJournal(string root, int maxFileBytes = 1_048_57
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
     }
-    private FileInfo[] Files() => Directory.Exists(root) ? new DirectoryInfo(root).GetFiles("vitrohud-*.jsonl")
-        .Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0).OrderByDescending(f => f.LastWriteTimeUtc).ToArray() : [];
+    private FileInfo[] Files()
+    {
+        if (!Directory.Exists(root)) return [];
+        var active = current == null ? null : Path.GetFullPath(current);
+        return new DirectoryInfo(root).GetFiles("vitrohud-*.jsonl")
+            .Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0)
+            .OrderByDescending(f => active != null && string.Equals(Path.GetFullPath(f.FullName), active, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Name, StringComparer.Ordinal)
+            .ToArray();
+    }
     private void Trim()
     {
         var files = Files(); long retained = 0; var count = 0;
+        var active = current == null ? null : Path.GetFullPath(current);
         var expectedDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         foreach (var file in files)
         {
-            var keep = file.FullName == current || file.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-7) && count < maxFiles && retained + file.Length <= maxTotalBytes;
+            var fullPath = Path.GetFullPath(file.FullName);
+            var isCurrent = active != null && string.Equals(fullPath, active, StringComparison.OrdinalIgnoreCase);
+            var keep = isCurrent || file.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-7) && count < maxFiles && retained + file.Length <= maxTotalBytes;
             if (keep) { count++; retained += file.Length; continue; }
             // Only our own non-link log files in this exact directory can expire.
-            var fileDir = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(file.FullName)) ?? "");
+            var fileDir = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(fullPath) ?? "");
             if (string.Equals(fileDir, expectedDir, StringComparison.OrdinalIgnoreCase))
             {
                 try { file.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

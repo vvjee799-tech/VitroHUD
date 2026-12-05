@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.1.0-beta.2
+
+预发布版本，补充 OpenAI Codex `26.1201.5006.0` 回环后台模式实机适配、Codex 会话绑定隔离、Antigravity 收发回执修复与打包/CI 加固：
+
+- **OpenAI Codex `26.1201.5006.0` 回环后台模式适配与验证**：实机验证 `--launch-background` 回环 DevTools 桥接（`connected-background`），修复 ProseMirror 多行输入因段落换行差异导致的 `DraftConflict`、跳过隐藏折叠节点以去除模型按钮重复文本、补充中文化推理等级（`轻度`/`中等`/`深度`/`超高`/`标准`）解析以匹配本地 5 小时 / 7 天用量窗口，并过滤模型菜单中的“管理用量”等非模型项。
+- **Codex 会话绑定与掉线隔离加固**：保留对仍提供 `codex-ipc` 管道的旧版 Codex（如 `26.1027.3384.0`）的专属会话绑定；在缺少 `codex-ipc` 管道的客户端上给出明确提示，并在取消、无效目标或目标离线时保留原有绑定、离线等待期间隔离可见窗口的其它会话。
+- **Antigravity 收发回执与超长记录兜底**：保留用户消息首尾及内部换行，仅去除记录格式附加换行；超过前 64 KiB 预览读取上限的长记录回退显示更新时间与会话 ID，仍可正常绑定读取；Windows 下实测 Antigravity `2.38.0` 单次多行发送与回执通过。
+- **发布打包与可靠性修复**：统一本地 `build.ps1 -Package` 与 GitHub Actions ZIP 打包流程并核对桌面程序、Probe 与全部 5 个插件文件；修复 `DiagnosticJournal` 同毫秒日志轮转排序问题；新增 `tests/ConnectionRegression`、3 项 Codex 页面回归样例与同时间戳日志轮转回归检查。
+
 ## 1.1.0-beta.1
 
 预发布版本，新增 Google Antigravity 原会话读取与可选 MCP 会话插件发送能力：

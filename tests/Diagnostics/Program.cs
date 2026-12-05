@@ -50,6 +50,17 @@ try
     for (var i = 0; i < 10; i++) DiagnosticLog.Write(LogEvent.RequestFinished, "DeepSeek", "send", ResultCode.Accepted, request, sink: journal);
     Check(Directory.GetFiles(root, "vitrohud-*.jsonl").Length <= 3, "file rotation is bounded");
     Check(!File.Exists(old), "expired files removed");
+    var sameTickRoot = Path.Combine(root, "same-tick");
+    var sameTickJournal = new DiagnosticJournal(sameTickRoot, maxFileBytes: 1, maxFiles: 3, maxTotalBytes: 8192);
+    var fixedTick = DateTime.UtcNow;
+    for (var i = 0; i < 8; i++)
+    {
+        DiagnosticLog.Write(LogEvent.RequestFinished, "DeepSeek", "send", ResultCode.Accepted, request, sink: sameTickJournal);
+        var rotated = Directory.GetFiles(sameTickRoot, "vitrohud-*.jsonl");
+        Check(rotated.Length <= 3, "same-timestamp rotation stays bounded");
+        foreach (var path in rotated) File.SetLastWriteTimeUtc(path, fixedTick);
+    }
+    Check(Directory.GetFiles(sameTickRoot, "vitrohud-*.jsonl").Length <= 3, "same-timestamp rotation stays bounded");
     var zip = Path.Combine(root, "export.zip"); journal.Export(zip);
     using var archive = ZipFile.OpenRead(zip);
     Check(archive.Entries.Any(e => e.Name == "README.txt") && archive.Entries.Any(e => e.Name.EndsWith(".jsonl")), "diagnostic export is usable");
