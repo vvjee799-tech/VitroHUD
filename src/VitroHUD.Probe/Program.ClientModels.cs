@@ -74,6 +74,8 @@ internal static partial class Program
     {
         var (model, effort) = ModelQuotaReader.ParseModel("Select model, current: Gemini 2.5 Pro Extra High");
         if (model != "Gemini 2.5 Pro" || effort != "Extra High" || !AntigravityModelLabel().IsMatch(model)) return false;
+        var (zhModel, zhEffort) = ModelQuotaReader.ParseModel("GPT-6.2 Sol 轻度");
+        if (zhModel != "GPT-6.2 Sol" || zhEffort != "轻度") return false;
 
         var now = DateTimeOffset.UtcNow;
         var quota = ModelQuotaReader.VisibleRow("Gemini 2.5 Flash", ["Gemini 2.5 Flash", "87% used"], now);

@@ -10,6 +10,8 @@ const accessibleText = e => {
       if (node.nodeType === Node.TEXT_NODE) { const t = (node.nodeValue || '').trim(); if (t) parts.push(t); return; }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       if (node.getAttribute('aria-hidden') === 'true' || node.hidden) return;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') return;
       for (const child of node.childNodes) walkText(child);
     };
     walkText(e);
@@ -108,9 +110,31 @@ const editor = () => {
   }
   return Array.from(document.querySelectorAll('textarea,[contenteditable="true"]')).filter(e => visible(e) && !(/search|搜索/i.test([e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.className].join(' ')))).at(-1);
 };
+const proseMirrorText = e => {
+  const children = Array.from(e.childNodes);
+  if (!children.length || !children.every(n => n.nodeType === Node.ELEMENT_NODE && n.tagName === 'P')) return null;
+  const lineText = p => {
+    let out = '';
+    for (const node of p.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) out += node.nodeValue || '';
+      else if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'BR') { if (!node.classList.contains('ProseMirror-trailingBreak')) out += '\n'; }
+        else out += node.textContent || '';
+      }
+    }
+    return out.replace(/\r\n/g, '\n');
+  };
+  const lines = children.map(lineText);
+  if (lines.length === 1 && lines[0] === '' && e.querySelector('.ProseMirror-trailingBreak')) return '';
+  return lines.join('\n');
+};
 const draft = e => {
   if (!e) return '';
   if (e.tagName === 'TEXTAREA') return e.value.replace(/\r\n/g, '\n');
+  if (isCodexPage() && e.classList.contains('ProseMirror')) {
+    const pm = proseMirrorText(e);
+    if (pm !== null) return pm;
+  }
   const text = e.innerText.replace(/\r\n/g, '\n');
   if (isCodexPage() && text === '\n' && !(e.textContent || '') && e.querySelector('.ProseMirror-trailingBreak')) return '';
   return text;
@@ -139,7 +163,7 @@ const menu = () => {
       const popup = popups.at(-1);
       const radios = Array.from(popup.querySelectorAll('[role="menuitemradio"],[role="option"],[role="radio"]')).filter(e => visible(e) && enabled(e) && label(e));
       if (radios.length) return radios;
-      return Array.from(popup.querySelectorAll('[role="menuitem"]')).filter(e => visible(e) && enabled(e) && label(e) && !/^(选择模型|重置为默认|强度|Select model|Reset to default|Effort)$/i.test(label(e)));
+      return Array.from(popup.querySelectorAll('[role="menuitem"]')).filter(e => visible(e) && enabled(e) && label(e) && !/^(重置为默认|管理用量|Reset to default|Manage usage)$/i.test(label(e)));
     }
     return [];
   }

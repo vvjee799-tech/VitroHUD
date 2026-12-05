@@ -9,7 +9,7 @@ namespace VitroHUD.Probe;
 
 internal static partial class ModelQuotaReader
 {
-    [GeneratedRegex(@"^(.*?)[\s·，,]+(?:推理等级\s+)?(extra high|very high|xhigh|low|medium|high|max|ultra|default|auto|低|中|高|极高|最大|默认|自动)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(.*?)[\s·，,]+(?:推理等级\s+)?(extra high|very high|xhigh|low|medium|high|max|ultra|default|auto|轻度|中等|深度|超高|标准|低|中|高|极高|最大|默认|自动)$", RegexOptions.IgnoreCase)]
     private static partial Regex EffortSuffix();
     [GeneratedRegex(@"(?:(?:remaining quota|quota remaining|remaining capacity|剩余额度|剩余)\s*[:：]?\s*(?<left>\d{1,3}(?:\.\d+)?)\s*%|(?<left>\d{1,3}(?:\.\d+)?)\s*%\s*(?:remaining\b|left\b|可用|剩余)|(?<used>\d{1,3}(?:\.\d+)?)\s*%\s*(?:used\b|已使用))", RegexOptions.IgnoreCase)]
     private static partial Regex Percentage();

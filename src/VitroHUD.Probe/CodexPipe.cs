@@ -11,7 +11,7 @@ namespace VitroHUD.Probe;
 
 // This connects to the running desktop client's existing thread owner. It does
 // not start an app server, create a conversation, or use a model API.
-internal sealed class CodexPipe : IDisposable
+internal sealed class CodexPipe : ICodexThread
 {
     private readonly NamedPipeClientStream pipe = new(".", "codex-ipc", PipeDirection.InOut, PipeOptions.Asynchronous);
     private readonly CancellationTokenSource lifetime = new();
@@ -30,7 +30,6 @@ internal sealed class CodexPipe : IDisposable
     private long generation;
     private volatile bool unavailable, disposed;
     internal string SourceKey => Wire.Hash($"ChatGPT|ipc|{processId}|{processStart}|{owner}|{conversation}");
-    internal static readonly string ConnectionPath = AppPaths.FilePath("chatgpt-connection.json");
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
@@ -44,7 +43,11 @@ internal sealed class CodexPipe : IDisposable
         quotaReader = new(conversation);
         try
         {
-            pipe.Connect(1200);
+            try { pipe.Connect(1200); }
+            catch (Exception ex) when (ex is TimeoutException or FileNotFoundException)
+            {
+                throw new CodexPipeUnavailableException("未发现 Codex 后台通信管道。", ex);
+            }
             if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid)) throw new IOException();
             using var process = Process.GetProcessById((int)pid);
             var path = process.MainModule?.FileName ?? "";
@@ -71,24 +74,6 @@ internal sealed class CodexPipe : IDisposable
         if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "codex" && uri.Host is "thread" or "threads" && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && Guid.TryParseExact(uri.AbsolutePath.Trim('/'), "D", out id)) return id.ToString();
         return "";
     }
-    internal static string ConfiguredConversation()
-    {
-        try
-        {
-            if (new FileInfo(ConnectionPath).Length > 4096) return "";
-            using var document = JsonDocument.Parse(File.ReadAllText(ConnectionPath));
-            return ParseConversation(String(document.RootElement, "conversationId"));
-        }
-        catch { return ""; }
-    }
-    internal static void Configure(string id)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(ConnectionPath)!);
-        var temporary = ConnectionPath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(new { conversationId = id }, Wire.Json));
-        File.Move(temporary, ConnectionPath, true);
-    }
-
     private void AssertOwner()
     {
         if (unavailable || disposed || !pipe.IsConnected || !IsWindow(window)) throw new IOException();
@@ -181,7 +166,7 @@ internal sealed class CodexPipe : IDisposable
         }
         throw new IOException();
     }
-    internal SourceSnapshot Read(bool overview = false)
+    public SourceSnapshot Read(bool overview = false)
     {
         var current = Refresh();
         var messages = overview ? [] : ExtractMessages(current);
@@ -199,7 +184,7 @@ internal sealed class CodexPipe : IDisposable
     }
     private static bool Active(JsonElement current) => current.TryGetProperty("threadRuntimeStatus", out var status) && String(status, "type") == "active" || Turns(current).Any(t => String(t, "status") is "inProgress" or "in_progress");
     private static bool NoRequests(JsonElement current) => current.TryGetProperty("requests", out var requests) && requests.ValueKind == JsonValueKind.Array && requests.GetArrayLength() == 0;
-    internal BridgeReply Handle(BridgeRequest request)
+    public BridgeReply Handle(BridgeRequest request)
     {
         if (request.SourceKey != SourceKey) return new(false, Error: "原会话连接已变化，操作已取消。", Code: nameof(ResultCode.SourceChanged));
         var current = Refresh();

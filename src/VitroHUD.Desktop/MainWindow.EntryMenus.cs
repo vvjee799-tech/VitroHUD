@@ -43,6 +43,7 @@ public sealed partial class MainWindow
         "observed" => "已读模型",
         "unrecognized" => "已识别窗口",
         "paused" => "已暂停",
+        SourceSnapshot.WaitingForCodexThread => "等待绑定会话",
         "client-error" or "upstream-error" => "客户端异常",
         _ => "未读取"
     };

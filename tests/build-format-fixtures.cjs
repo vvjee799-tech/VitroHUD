@@ -353,6 +353,20 @@ codexTest('codex-legacy-layout-stays-read-only', '<div role="feed">' + article('
   assert(!r.state.stableIdentity && r.state.canRead && r.transcript.length === 1, JSON.stringify(r.state));
   assert(!r.helpers.click('send', '', null, r.state.identity, ''), 'weak identity cannot submit');
 });
+codexTest('codex-model-button-skips-hidden-duplicate-span', codexThread + '<div data-codex-composer-root data-composer-placement="thread"><div data-above-composer-portal data-above-composer-conversation-id="' + codexId + '"></div><textarea></textarea><button data-composer-navigation-target="reasoning" data-selected-reasoning-effort="low"><svg aria-hidden="true"></svg><span style="display:none"><span>GPT-6.2 Sol</span><span> 轻度</span></span><span style="display:inline-flex"><span>GPT-6.2 Sol</span><span>轻度</span></span></button></div>', (r, assert) => {
+  assert(r.state.model === 'GPT-6.2 Sol 轻度', 'expected deduplicated model label, got: ' + r.state.model);
+});
+codexTest('codex-prosemirror-multiline-draft', codexThread + codexComposer(codexId, 'thread', '<div contenteditable="true" class="ProseMirror"><p>line 1</p><p>line 2</p></div>'), (r, assert) => {
+  assert(r.state.draft === 'line 1\nline 2', 'two paragraphs map to single newline, got: ' + JSON.stringify(r.state.draft));
+  const ed = document.querySelector('.ProseMirror');
+  ed.innerHTML = '<p>line 1</p><p><br class="ProseMirror-trailingBreak"></p><p>line 2</p>';
+  assert(r.helpers.draft(ed) === 'line 1\n\nline 2', 'blank paragraph preserves blank line');
+  ed.innerHTML = '<p><br class="ProseMirror-trailingBreak"></p>';
+  assert(r.helpers.draft(ed) === '', 'empty trailingBreak reads as empty draft');
+});
+codexTest('codex-merged-picker-excludes-manage-usage', codexThread + codexComposer() + '<div role="menu" data-state="open"><div role="menuitem" data-model-picker-view-toggle="true" aria-label="选择模型">GPT-6.2 Sol</div><div role="menuitem" aria-label="重置为默认"></div><div role="menuitem">管理用量</div></div>', (r, assert) => {
+  assert(r.helpers.menu().map(e => e.getAttribute('aria-label') || e.innerText.trim()).join('|') === '选择模型', 'keeps view toggle and excludes manage usage');
+});
 test('codex-marker-requires-app-origin', codexThread + codexComposer(), (r, assert) => {
   assert(!r.state.stableIdentity, 'non-Codex origin rejected');
 });
@@ -360,7 +374,7 @@ const style = '<style>body{font:16px sans-serif}.sr-only{position:absolute;width
 const pages = cases.map((c, i) => {
   const fixtureLocation = c.location ? JSON.stringify(c.location) : c.deepSeek ? JSON.stringify({ protocol: 'dsh-app:', host: 'app', href: 'dsh-app://app/', pathname: '/', hash: '' }) : c.codex ? JSON.stringify({ protocol: 'app:', host: '-', href: 'app://-/index.html', pathname: '/index.html', hash: '' }) : 'window.location';
   const boundScript = script.replace('(() => {', '(() => { const clientProvider = ' + JSON.stringify(c.provider || 'ChatGPT') + ';');
-  const run = `(location=>{let checks=0;try{const result=${boundScript}\nreturn {transcript:transcript(${JSON.stringify(c.provider || 'ChatGPT')}),state:state('GPT Test Medium'),helpers:{insert,click,persistedDraftFormat}};})(),verify=(${c.verify});verify(result,(ok,msg)=>{checks++;if(!ok)throw Error(msg)});parent.postMessage({fixture:${i},name:${JSON.stringify(c.name)},passed:true,checks},parent.location.origin)}catch(e){parent.postMessage({fixture:${i},name:${JSON.stringify(c.name)},passed:false,error:String(e)},parent.location.origin)}})(${fixtureLocation});`;
+  const run = `(location=>{let checks=0;try{const result=${boundScript}\nreturn {transcript:transcript(${JSON.stringify(c.provider || 'ChatGPT')}),state:state('GPT Test Medium'),helpers:{insert,click,menu,draft,persistedDraftFormat}};})(),verify=(${c.verify});verify(result,(ok,msg)=>{checks++;if(!ok)throw Error(msg)});parent.postMessage({fixture:${i},name:${JSON.stringify(c.name)},passed:true,checks},parent.location.origin)}catch(e){parent.postMessage({fixture:${i},name:${JSON.stringify(c.name)},passed:false,error:String(e)},parent.location.origin)}})(${fixtureLocation});`;
   return '<!doctype html><meta charset="utf-8"><title>Formatting fixture</title>' + style + c.html + '<script>' + run.replace(/<\/script/gi, '<\\/script') + '</script>';
 });
 const harness = `<!doctype html><meta charset="utf-8"><title>VitroHUD extraction checks</title><style>body{font:16px sans-serif;padding:20px;background:#18211e;color:#eee}iframe{width:700px;height:700px;border:0}.pass{color:#b9dbac}.fail{color:#ffb8ac}</style><h1>VitroHUD extraction checks</h1><p id="summary">Running ${cases.length} fixtures…</p><pre id="results"></pre><div id="fixtures"></div><script>const pages=${JSON.stringify(pages).replace(/<\/script/gi, '<\\/script')},results=[];addEventListener('message',e=>{if(e.origin!==location.origin||!Number.isInteger(e.data?.fixture))return;const i=e.data.fixture;if(e.source!==document.querySelectorAll('iframe')[i]?.contentWindow)return;results[i]=e.data;document.getElementById('results').textContent=JSON.stringify(results.filter(Boolean),null,2);const done=results.filter(Boolean);document.getElementById('summary').textContent=done.filter(x=>x.passed).length+'/'+pages.length+' passed; '+done.filter(x=>!x.passed).length+' failed; '+done.reduce((a,x)=>a+(x.checks||0),0)+' assertions';});pages.forEach(p=>{const f=document.createElement('iframe');f.srcdoc=p;document.getElementById('fixtures').append(f)});</script>`;

@@ -4,8 +4,9 @@ using System.IO;
 
 namespace VitroHUD.Probe;
 
-internal sealed class AntigravityConnection
+internal sealed class AntigravityConnection(string? conversationRoot = null)
 {
+    private readonly string root = conversationRoot ?? AntigravityTranscript.ConversationRoot;
     private Guid conversationId;
     private string title = "";
     private AntigravityTranscript? transcript;
@@ -14,16 +15,15 @@ internal sealed class AntigravityConnection
 
     internal bool IsConnected => conversationId != Guid.Empty;
 
-    internal static List<ConversationChoice> Recent()
+    internal List<ConversationChoice> Recent()
     {
-        var root = AntigravityTranscript.ConversationRoot;
         if (!Directory.Exists(root)) return [];
 
         var files = new List<(Guid Id, FileInfo File)>();
         foreach (var directory in Directory.EnumerateDirectories(root))
         {
             if (!Guid.TryParseExact(Path.GetFileName(directory), "D", out var id) || id == Guid.Empty) continue;
-            var file = new FileInfo(AntigravityTranscript.PathFor(id));
+            var file = new FileInfo(AntigravityTranscript.PathFor(root, id));
             if (file.Exists) files.Add((id, file));
         }
 
@@ -33,7 +33,11 @@ internal sealed class AntigravityConnection
             try
             {
                 var preview = Preview(file.FullName);
-                if (preview.Length == 0) continue;
+                if (preview.Length == 0)
+                {
+                    if (file.Length <= AntigravityTranscript.PreviewLimit) continue;
+                    preview = FallbackTitle(id);
+                }
                 conversations.Add(new(id.ToString("D"), preview, file.LastWriteTimeUtc));
                 if (conversations.Count == 20) break;
             }
@@ -45,12 +49,13 @@ internal sealed class AntigravityConnection
     internal SourceSnapshot? Connect(string value)
     {
         if (!Guid.TryParseExact(value, "D", out var id) || id == Guid.Empty) return null;
-        var file = new FileInfo(AntigravityTranscript.PathFor(id));
+        var file = new FileInfo(AntigravityTranscript.PathFor(root, id));
         var fileVersion = (file.Length, file.LastWriteTimeUtc);
         var candidate = AntigravityTranscript.Read(file.FullName);
         if (candidate.Messages.Count == 0) return null;
 
         title = Preview(file.FullName);
+        if (title.Length == 0) title = FallbackTitle(id);
         transcript = candidate;
         version = fileVersion;
         conversationId = id;
@@ -68,7 +73,7 @@ internal sealed class AntigravityConnection
 
     internal SourceSnapshot Read()
     {
-        var file = new FileInfo(AntigravityTranscript.PathFor(conversationId));
+        var file = new FileInfo(AntigravityTranscript.PathFor(root, conversationId));
         var fileVersion = (file.Length, file.LastWriteTimeUtc);
         if (transcript == null || version != fileVersion)
         {
@@ -87,7 +92,7 @@ internal sealed class AntigravityConnection
         if (!sendChannel.Connected)
             return new(false, Error: "请在选定的 Antigravity 会话中打开 VitroHUD 插件。", Code: nameof(ResultCode.ClientUnavailable));
 
-        var path = AntigravityTranscript.PathFor(conversationId);
+        var path = AntigravityTranscript.PathFor(root, conversationId);
         var before = AntigravityTranscript.Read(path).UserInputs;
         var lastIndex = before.Keys.DefaultIfEmpty(-1).Max();
         var submitted = sendChannel.Submit(conversationId, request.Text);
@@ -112,6 +117,7 @@ internal sealed class AntigravityConnection
     }
 
     private string SourceKey => "antigravity:" + Wire.Hash(conversationId.ToString("D"));
+    private static string FallbackTitle(Guid id) => "Antigravity 会话 " + id.ToString("D");
 
     private SourceSnapshot Snapshot(AntigravityTranscript value)
     {

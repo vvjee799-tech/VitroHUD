@@ -7,4 +7,5 @@
   <ItemGroup><Compile Include="../Shared/Diagnostics.cs" Link="Diagnostics.cs" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="PageScript.js" LogicalName="VitroHUD.Probe.PageScript.js" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="ClaudeBridge.js" LogicalName="VitroHUD.Probe.ClaudeBridge.js" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="ConnectionRegression" /></ItemGroup>
 </Project>

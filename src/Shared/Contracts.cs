@@ -39,6 +39,7 @@ internal static class Clients
 
 public sealed record SourceSnapshot
 {
+    internal const string WaitingForCodexThread = "waiting-codex-thread";
     public string Provider { get; init; } = "ChatGPT";
     public string Status { get; init; } = "disconnected";
     public string Detail { get; init; } = "等待官方客户端";

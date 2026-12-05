@@ -137,10 +137,11 @@ public sealed partial class MainWindow : Window
     {
         if (cached == null && (busy || sending || choosingModel)) return; if (cached == null) busy = true;
         var provider = settings.Provider;
+        var bindingRevision = codexBindingRevision;
         try
         {
             var reply = cached ?? await Broker.RequestAsync(new("read", pinned ? pinnedKey : ""));
-            if (!ready) return;
+            if (!ready || provider == "ChatGPT" && bindingRevision != codexBindingRevision) return;
             if (cached == null || verifiedRead) latest[provider] = reply;
             if (provider != settings.Provider) return;
             if (reply.Ok && reply.Snapshot != null)
@@ -153,7 +154,9 @@ public sealed partial class MainWindow : Window
                     next = next with { Model = snapshot.Model, Capabilities = next.Capabilities with { CanSelectModel = snapshot.Capabilities.CanSelectModel } };
                 if (next.Status == "disconnected" && snapshot?.Provider == next.Provider && snapshot.Messages.Count > 0) next = next with { SourceKey = snapshot.SourceKey, WindowHandle = snapshot.WindowHandle, Title = snapshot.Title, Model = snapshot.Model, Messages = snapshot.Messages, Detail = "客户端不可见 · 显示上次内容", Capabilities = new() };
                 if (next.Status == "paused" && snapshot?.Provider == next.Provider && snapshot.WindowHandle == next.WindowHandle) next = next with { SourceKey = snapshot.SourceKey, Title = snapshot.Title, Model = snapshot.Model, Messages = snapshot.Messages };
-                if (pinned && pinnedKey.Length > 0 && next.SourceKey != pinnedKey) { if (snapshot != null) snapshot = snapshot with { Status = "source-changed", Capabilities = new() }; SourceStatus.Text = "已固定会话 · 等待原客户端返回该会话"; SetReadout(provider, null); SendButton.IsEnabled = false; return; }
+                var waitingForCodex = next.Status == SourceSnapshot.WaitingForCodexThread;
+                if (waitingForCodex) modelFlyout?.Hide();
+                if (!waitingForCodex && pinned && pinnedKey.Length > 0 && next.SourceKey != pinnedKey) { if (snapshot != null) snapshot = snapshot with { Status = "source-changed", Capabilities = new() }; SourceStatus.Text = "已固定会话 · 等待原客户端返回该会话"; SetReadout(provider, null); SendButton.IsEnabled = false; return; }
                 var newSource = snapshot?.SourceKey != next.SourceKey;
                 if (newSource)
                 {
@@ -179,7 +182,7 @@ public sealed partial class MainWindow : Window
                         ? "在目标 Antigravity 会话中打开 VitroHUD 插件以发送"
                         : "发送到原会话 · Enter 发送，Shift+Enter 换行");
                 EmptyState.Visibility = !settings.PureMode && next.Messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-                EmptyTitle.Text = next.Status == "unrecognized" ? "等待打开会话" : "打开一段官方会话";
+                EmptyTitle.Text = waitingForCodex ? "等待绑定的 Codex 会话" : next.Status == "unrecognized" ? "等待打开会话" : "打开一段官方会话";
                 EmptyDetail.Text = next.Detail;
                 if (newSource) following = true;
                 RenderMessages(next);
@@ -196,7 +199,7 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateStatusDot(SourceSnapshot? source)
     {
-        var color = source == null || source.Status is "disconnected" or "read-error"
+        var color = source == null || source.Status is "disconnected" or "read-error" or SourceSnapshot.WaitingForCodexThread
             ? Color.FromArgb(255, 154, 168, 160)
             : source.Status is "client-error" or "upstream-error"
                 ? Color.FromArgb(255, 248, 113, 113)
@@ -350,7 +353,7 @@ public sealed partial class MainWindow : Window
     private async void Send_Click(object sender, RoutedEventArgs e) => await SubmitAsync();
     private async Task SubmitAsync()
     {
-        if (sending || snapshot == null || pinned && snapshot.SourceKey != pinnedKey || snapshot.Status is "read-error" or "disconnected" or "paused" or "source-changed") return;
+        if (dialogOpen || sending || snapshot == null || pinned && snapshot.SourceKey != pinnedKey || snapshot.Status is "read-error" or "disconnected" or "paused" or "source-changed") return;
         var source = snapshot; var text = Composer.Text;
         if (source.IsGenerating ? !source.Capabilities.CanStop : !source.Capabilities.CanSend) return;
         if (!source.IsGenerating && string.IsNullOrWhiteSpace(text)) return;
@@ -475,7 +478,7 @@ public sealed partial class MainWindow : Window
         dialogOpen = true;
         try
         {
-            Root.ContextFlyout?.Hide();
+            HideEntryMenus();
             var provider = settings.Provider;
             if (provider == "Antigravity")
             {
@@ -484,14 +487,8 @@ public sealed partial class MainWindow : Window
             }
             if (provider == "ChatGPT")
             {
-                var existingCodex = await Broker.RequestAsync(new("read"));
-                if (existingCodex.Ok && existingCodex.Snapshot?.BackgroundConnected == true)
-                {
-                    ShowNotice("当前 ChatGPT / Codex 已连接后台模式，无需重复启动。", InfoBarSeverity.Informational);
-                    await PollAsync(existingCodex, verifiedRead: true); return;
-                }
-                if (System.IO.File.Exists(AppPaths.FilePath("chatgpt-connection.json")))
-                    await Broker.RequestAsync(new("disconnect-thread"));
+                await SelectCodexThreadAsync();
+                return;
             }
             if (provider == "Claude")
             {
@@ -536,25 +533,7 @@ public sealed partial class MainWindow : Window
                 ShowNotice("Claude 原会话已连接，可最小化后继续收发及选择模型。", InfoBarSeverity.Informational);
                 await PollAsync(); return;
             }
-            var existing = await Broker.RequestAsync(new("read"));
-            if (existing.Ok && existing.Snapshot?.BackgroundConnected == true)
-            {
-                ShowNotice("当前客户端已连接后台模式，无需重复启动。", InfoBarSeverity.Informational);
-                await PollAsync(existing, verifiedRead: true); return;
-            }
-            var path = await Task.Run(() => BackgroundLauncher.FindExecutable(provider));
-            if (path == null) { ShowNotice("尚未自动定位客户端。请先正常打开客户端一次，侧栏会自动识别并记住路径；无需手动选择程序。", InfoBarSeverity.Warning); return; }
-            var dialog = new ContentDialog
-            {
-                XamlRoot = Root.XamlRoot, Title = "连接 " + provider + " 后台会话", PrimaryButtonText = "启动后台模式", CloseButtonText = "取消",
-                Content = "已自动识别客户端。先保存工作并从原客户端菜单退出，再启动后台模式。它会使用原账号和会话重新打开，并启用仅本机可访问的页面连接；打开目标会话后按实际能力启用功能，不限制客户端版本号。"
-            };
-            if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
-            path = await Task.Run(() => BackgroundLauncher.FindExecutable(provider));
-            if (path == null) { ShowNotice("客户端主程序已移动或不可访问。请正常打开一次客户端，侧栏会重新识别路径。", InfoBarSeverity.Warning); return; }
-            if (BackgroundLauncher.IsRunning(path)) { ShowNotice("原客户端仍在运行，请先从其菜单退出，再连接后台会话。", InfoBarSeverity.Warning); return; }
-            try { BackgroundLauncher.Start(path); ShowNotice("正在连接后台会话，请在原客户端打开目标会话。", InfoBarSeverity.Informational); }
-            catch (Exception ex) { DiagnosticLog.Write(LogEvent.ClientLaunchFailed, provider: settings.Provider, exception: ex); ShowNotice("已识别客户端，但未能启动后台模式。请确认原客户端已完全退出且主程序可以运行。", InfoBarSeverity.Warning); }
+            await LaunchBackgroundClientAsync(provider);
         }
         catch (Exception ex)
         {
@@ -562,6 +541,32 @@ public sealed partial class MainWindow : Window
             if (ready) ShowNotice("操作未能完成，请重试或查看运行日志。", InfoBarSeverity.Warning);
         }
         finally { dialogOpen = false; }
+    }
+    private async Task LaunchBackgroundClientAsync(string provider)
+    {
+        var existing = await BrokerFor(provider).RequestAsync(new("read"));
+        if (!ready || settings.Provider != provider) return;
+        if (existing.Ok && existing.Snapshot?.BackgroundConnected == true)
+        {
+            ShowNotice("当前客户端已连接后台模式，无需重复启动。", InfoBarSeverity.Informational);
+            await PollAsync(existing, verifiedRead: true);
+            return;
+        }
+        var path = await Task.Run(() => BackgroundLauncher.FindExecutable(provider));
+        if (!ready || settings.Provider != provider) return;
+        if (path == null) { ShowNotice("尚未自动定位客户端。请先正常打开客户端一次，侧栏会自动识别并记住路径；无需手动选择程序。", InfoBarSeverity.Warning); return; }
+        var dialog = new ContentDialog
+        {
+            Title = "连接 " + provider + " 后台会话", PrimaryButtonText = "启动后台模式", CloseButtonText = "取消",
+            Content = "已自动识别客户端。先保存工作并从原客户端菜单退出，再启动后台模式。它会使用原账号和会话重新打开，并启用仅本机可访问的页面连接；打开目标会话后按实际能力启用功能，不限制客户端版本号。"
+        };
+        if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
+        path = await Task.Run(() => BackgroundLauncher.FindExecutable(provider));
+        if (!ready || settings.Provider != provider) return;
+        if (path == null) { ShowNotice("客户端主程序已移动或不可访问。请正常打开一次客户端，侧栏会重新识别路径。", InfoBarSeverity.Warning); return; }
+        if (BackgroundLauncher.IsRunning(path)) { ShowNotice("原客户端仍在运行，请先从其菜单退出，再连接后台会话。", InfoBarSeverity.Warning); return; }
+        try { BackgroundLauncher.Start(path); ShowNotice("正在连接后台会话，请在原客户端打开目标会话。", InfoBarSeverity.Informational); }
+        catch (Exception ex) { DiagnosticLog.Write(LogEvent.ClientLaunchFailed, provider: provider, exception: ex); ShowNotice("已识别客户端，但未能启动后台模式。请确认原客户端已完全退出且主程序可以运行。", InfoBarSeverity.Warning); }
     }
     private void ClickThrough_Click(object sender, RoutedEventArgs e)
     {

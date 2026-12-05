@@ -19,8 +19,9 @@ internal static partial class Program
     private static readonly TreeWalker Walker = TreeWalker.ControlViewWalker;
     private sealed record PageBinding(SourceSnapshot Source, int ProcessId, string TargetId, string Identity);
     private static PageBinding? backgroundBinding;
-    private static VitroHUD.Probe.CodexPipe? codexPipe;
-    private static string codexConversation = "";
+    private static VitroHUD.Probe.CodexThreadBinding? codexBinding;
+    private static VitroHUD.Probe.CodexThreadBinding CodexBinding => codexBinding ??=
+        new(AppPaths.FilePath("chatgpt-connection.json"), id => new VitroHUD.Probe.CodexPipe(id));
     private static VitroHUD.Probe.CodexQuotaReader? backgroundCodexQuota;
     private static string backgroundCodexThread = "";
     private static readonly VitroHUD.Probe.AntigravityConnection antigravityConnection = new();
@@ -553,21 +554,8 @@ internal static partial class Program
                 }
                 catch { return new(false, Error: "Claude 后台连接未就绪，请返回绑定的原会话；重开客户端后需重新执行连接脚本。", Code: nameof(ResultCode.ClientUnavailable)); }
             }
-            var codexPipeConfigured = Provider == "ChatGPT" && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 };
-            if (codexPipeConfigured && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 } selected)
-            {
-                try
-                {
-                    if (codexPipe == null || codexConversation != selected)
-                    {
-                        codexPipe?.Dispose(); codexPipe = null;
-                        codexPipe = new(selected); codexConversation = selected;
-                    }
-                    var pipeSource = codexPipe.Read(overview);
-                    return expectedKey.Length == 0 || expectedKey == pipeSource.SourceKey ? new(true, pipeSource) : new(false, Error: "原会话连接已变化，请重新核对。", Code: nameof(ResultCode.SourceChanged));
-                }
-                catch { codexPipe?.Dispose(); codexPipe = null; }
-            }
+            if (Provider == "ChatGPT" && CodexBinding.Read(expectedKey, overview) is { } dedicated)
+                return dedicated;
             if (!overview && backgroundBinding is { } bound && (expectedKey.Length == 0 || expectedKey == bound.Source.SourceKey))
             {
                 using var attached = OpenBoundPage(bound);
@@ -598,7 +586,6 @@ internal static partial class Program
             {
                 var headless = ReadBackgroundWithoutWindow(expectedKey, overview);
                 if (headless != null) return headless;
-                if (codexPipeConfigured) return new(false, Error: "无法连接绑定的 Codex 会话，请先在原客户端打开这段会话；侧栏会继续尝试连接。", Code: nameof(ResultCode.ClientUnavailable));
                 return new(true, new() { Provider = Provider, Detail = "请打开官方客户端中的一段会话" });
             }
             var snapshot = Snapshot(c, overview);
@@ -734,29 +721,11 @@ internal static partial class Program
         {
             VitroHUD.Probe.ClaudeConnection.Disconnect(); return new(true);
         }
-        if (Provider == "ChatGPT" && request.Op == "connect-thread")
-        {
-            var selected = VitroHUD.Probe.CodexPipe.ParseConversation(request.Value);
-            if (selected.Length == 0) return new(false, Error: "请粘贴现有 Codex 会话链接或完整会话 ID。");
-            try
-            {
-                var candidate = new VitroHUD.Probe.CodexPipe(selected);
-                try
-                {
-                    var connected = candidate.Read();
-                    VitroHUD.Probe.CodexPipe.Configure(selected);
-                    codexPipe?.Dispose(); codexPipe = candidate; codexConversation = selected;
-                    return new(true, connected);
-                }
-                catch { candidate.Dispose(); throw; }
-            }
-            catch { return new(false, Error: "未连接到选定会话，请先在原客户端打开该会话，再连接。"); }
-        }
+        if (Provider == "ChatGPT" && request.Op == "connect-thread") return CodexBinding.Connect(request.Value);
         if (Provider == "ChatGPT" && request.Op == "disconnect-thread")
         {
-            codexPipe?.Dispose(); codexPipe = null; codexConversation = "";
-            System.IO.File.Delete(VitroHUD.Probe.CodexPipe.ConnectionPath);
-            return Read();
+            CodexBinding.Disconnect();
+            return new(true);
         }
         if (request.Op == "read") return Read(request.SourceKey);
         if (request.Op == "overview") return Read(overview: true);
@@ -767,7 +736,7 @@ internal static partial class Program
                 switch (request.Op)
                 {
                     case "list-antigravity":
-                        return new(true, Conversations: VitroHUD.Probe.AntigravityConnection.Recent());
+                        return new(true, Conversations: antigravityConnection.Recent());
                     case "connect-antigravity":
                         var source = antigravityConnection.Connect(request.Value);
                         return source != null ? new(true, source) : new(false, Error: "没有可读取的原会话正文。");
@@ -791,8 +760,7 @@ internal static partial class Program
             try { return new VitroHUD.Probe.ClaudeConnection().Handle(request); }
             catch { return new(false, Error: "Claude 后台连接已失效，请重新连接原会话。", Code: nameof(ResultCode.ClientUnavailable)); }
         }
-        if (Provider == "ChatGPT" && codexPipe != null && VitroHUD.Probe.CodexPipe.ConfiguredConversation() is { Length: > 0 } selectedConversation && selectedConversation == codexConversation)
-            return codexPipe.Handle(request);
+        if (Provider == "ChatGPT" && CodexBinding.Operate(request) is { } threadReply) return threadReply;
         if (backgroundBinding is { } bound && bound.Source.SourceKey == request.SourceKey)
         {
             using var attached = OpenBoundPage(bound);

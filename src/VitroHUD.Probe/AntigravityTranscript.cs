@@ -8,6 +8,7 @@ namespace VitroHUD.Probe;
 internal sealed record AntigravityTranscript(List<MessageBlock> Messages, Dictionary<int, string> UserInputs, bool Partial)
 {
     private const int ReadLimit = 4 * 1024 * 1024;
+    internal const int PreviewLimit = 64 * 1024;
     private const string UserRequestStart = "<USER_REQUEST>";
     private const string UserRequestEnd = "</USER_REQUEST>";
 
@@ -15,14 +16,14 @@ internal sealed record AntigravityTranscript(List<MessageBlock> Messages, Dictio
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".gemini", "antigravity", "brain");
 
-    internal static string PathFor(Guid conversationId) => Path.Combine(
-        ConversationRoot, conversationId.ToString("D"),
+    internal static string PathFor(string root, Guid conversationId) => Path.Combine(
+        root, conversationId.ToString("D"),
         ".system_generated", "logs", "transcript.jsonl");
 
     internal static AntigravityTranscript Read(string path, bool preview = false)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var length = preview ? Math.Min(file.Length, 64 * 1024) : file.Length;
+        var length = preview ? Math.Min(file.Length, PreviewLimit) : file.Length;
         var offset = Math.Max(0, length - ReadLimit);
         if (offset > 0)
         {
@@ -55,7 +56,7 @@ internal sealed record AntigravityTranscript(List<MessageBlock> Messages, Dictio
                     ("PLANNER_RESPONSE", "MODEL") => "assistant",
                     _ => ""
                 };
-                if (role.Length == 0 || (preview && role != "user") || !entry.TryGetProperty("step_index", out var step)
+                if (role.Length == 0 || !entry.TryGetProperty("step_index", out var step)
                     || step.ValueKind != JsonValueKind.Number || !step.TryGetInt32(out var index) || index < 0) continue;
 
                 var text = Text(entry, "content");
@@ -65,12 +66,23 @@ internal sealed record AntigravityTranscript(List<MessageBlock> Messages, Dictio
                     var body = metadata < 0 ? text.AsSpan() : text.AsSpan(0, metadata);
                     var end = body.LastIndexOf(UserRequestEnd, StringComparison.Ordinal);
                     if (end < UserRequestStart.Length) { partial = true; continue; }
-                    text = text[UserRequestStart.Length..end].Trim('\r', '\n');
+                    var request = body[UserRequestStart.Length..end];
+                    // The envelope contributes one line break on each side of the request.
+                    var separator = request.StartsWith("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+                    if (request.Length >= separator.Length * 2 && request.StartsWith(separator, StringComparison.Ordinal)
+                        && request.EndsWith(separator, StringComparison.Ordinal))
+                        request = request[separator.Length..^separator.Length];
+                    text = request.ToString();
                 }
                 if (string.IsNullOrWhiteSpace(text)) continue;
 
                 var id = "antigravity:" + index.ToString(CultureInfo.InvariantCulture);
-                if (preview) return new([new(id, role, text)], userInputs, partial);
+                if (preview)
+                {
+                    if (role == "user") return new([new(id, role, text)], userInputs, partial);
+                    if (messages.Count == 0) messages.Add(index, new(id, role, text));
+                    continue;
+                }
                 if (role == "user") userInputs[index] = text;
                 var parts = new List<MessagePart>();
                 TranscriptParts.AddBlocks(parts, "body", MarkdownBlocks.Parse(text, role == "assistant"));
